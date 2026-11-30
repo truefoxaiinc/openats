@@ -64,7 +64,7 @@ describe('candidate resume retry route', () => {
     const retryTask = vi.mocked(after).mock.calls[0][0];
     if (typeof retryTask !== 'function') throw new Error('Expected after() to receive a callback.');
     await retryTask();
-    expect(processCandidateResumeJobs).toHaveBeenCalledWith(1);
+    expect(processCandidateResumeJobs).toHaveBeenCalledWith(1, 'candidate-id');
   });
 
   it('rejects a job that is queued without a previous error', async () => {
