@@ -13,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 type Resume = {
   id: string;
@@ -75,6 +76,8 @@ export function CandidateResumeManager({
   initialExtractionReady: boolean;
   initialParserProvider: string | null;
 }) {
+  const router = useRouter();
+  const [scanId, setScanId] = useState<string | null>(null);
   const [resumes, setResumes] = useState(initialResumes);
   const [extractionReady, setExtractionReady] = useState(initialExtractionReady);
   const [busy, setBusy] = useState(false);
@@ -105,7 +108,7 @@ export function CandidateResumeManager({
   }, [resumes, refresh, extractionReady]);
 
   async function upload(file?: File) {
-    if (!file) return;
+    if (!file || busy || scanId) return;
     setError('');
     setMessage('');
     if (!/\.(pdf|docx)$/i.test(file.name)) {
@@ -132,6 +135,7 @@ export function CandidateResumeManager({
       if (!response.ok) throw new Error(data.error ?? 'Upload failed.');
       const configured = data.extractionConfigured === true;
       setExtractionReady(configured);
+      if (configured) setScanId(data.resume.id);
       setMessage(configured
         ? 'Upload complete. Your AI scan is starting.'
         : 'Resume uploaded. Automatic AI extraction is not configured on this server.');
@@ -179,7 +183,17 @@ export function CandidateResumeManager({
     }
   }
 
-  const activeResume = resumes.find(r => ['UPLOADED','QUEUED','EXTRACTING','PARSING','PROCESSING'].includes(r.parseJobs[0]?.status ?? ''));
+  const activeResume = resumes.find(r => r.id === scanId);
+  useEffect(() => {
+    if (!scanId || !activeResume) return;
+    const status = activeResume.parseJobs[0]?.status;
+    if (status === 'COMPLETED' || status === 'REVIEW_REQUIRED') {
+      setScanId(null);
+      router.push('/candidate/profile');
+    } else if (status === 'FAILED' || status === 'CANCELLED' || !extractionReady || activeResume.parseJobs[0]?.errorCode) {
+      setScanId(null);
+    }
+  }, [scanId, activeResume, extractionReady, router]);
   const activeStatus = activeResume?.parseJobs[0]?.status;
   return (
     <section className="space-y-6">
@@ -248,29 +262,34 @@ export function CandidateResumeManager({
         <p className="mt-3 text-xs text-ink-3">Your resume is private to your candidate account.</p>
       </div>
 
-      {(uploading || (extractionReady && activeResume)) && (
-        <div role="status" aria-live="polite" className="rounded-card border border-line bg-surface p-5 sm:p-6">
+      {(uploading || (extractionReady && scanId)) && (
+        <div role="status" aria-live="polite" className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-y-auto bg-canvas p-6">
+          <div className="w-full max-w-lg rounded-card border border-line bg-surface p-8">
           <div className="flex items-center gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-ink"><LoaderCircle size={20} className="animate-spin" /></span>
             <div>
               <h2 className="text-base font-semibold text-ink">Preparing your professional profile</h2>
-              <p className="text-xs text-ink-2">{uploading ? uploadName : activeResume?.originalFilename}</p>
+              <p className="text-xs text-ink-2">{uploading ? uploadName : activeResume?.originalFilename ?? 'Preparing resume'}</p>
             </div>
           </div>
           <ol className="mt-5 space-y-3 border-l-2 border-line pl-4">
             {[
               { label: 'Secure resume upload', complete: !uploading },
+              { label: 'Waiting for extraction worker', complete: !uploading && ['EXTRACTING','PROCESSING','PARSING'].includes(activeStatus ?? '') },
               { label: 'Reading document text', complete: !uploading && activeStatus === 'PARSING' },
               { label: 'AI analysis of your work experience and skills', complete: false },
               { label: 'Saving profile information for review', complete: false },
             ].map((step, index) => (
               <li key={step.label} className="flex items-center gap-2 text-sm text-ink-2">
-                {step.complete ? <CheckCircle2 size={16} className="text-positive" /> : (index === (uploading ? 0 : activeStatus === 'PARSING' ? 2 : 1) ? <LoaderCircle size={16} className="animate-spin text-ink-3" /> : <span className="size-4 rounded-full border border-line" />)}
+                {step.complete ? <CheckCircle2 size={16} className="text-positive" /> : (index === (uploading ? 0 : activeStatus === 'PARSING' ? 3 : ['EXTRACTING','PROCESSING'].includes(activeStatus ?? '') ? 2 : 1) ? <LoaderCircle size={16} className="animate-spin text-ink-3" /> : <span className="size-4 rounded-full border border-line" />)}
                 {step.label}
               </li>
             ))}
           </ol>
           <p className="mt-4 text-xs text-ink-3">Processing time depends on document size and the configured AI service. The stages above reflect server status, not an estimated percentage.</p>
+          {error && <p className="mt-3 text-sm text-critical">{error}</p>}
+          {!uploading && <button type="button" className="mt-5 text-sm text-ink underline" onClick={() => setScanId(null)}>Continue in background</button>}
+          </div>
         </div>
       )}
 
