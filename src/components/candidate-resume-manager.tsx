@@ -60,9 +60,9 @@ function statusDetails(
   }
   if (status === 'FAILED') return { title: 'Extraction needs another try', detail: 'Your resume is safe. Retry the AI scan when ready.', progress: 100, kind: 'error' };
   if (!extractionReady) return { title: 'AI extraction is not configured', detail: 'The resume can be stored, but automatic profile extraction is unavailable on this server.', progress: 0, kind: 'error' };
-  if (status === 'PARSING') return { title: 'AI is extracting your profile', detail: 'Finding your experience, education, skills, projects and more.', progress: 75, kind: 'active' };
-  if (status === 'EXTRACTING') return { title: 'Reading your resume', detail: 'Preparing the text for the AI scan.', progress: 45, kind: 'active' };
-  if (status === 'UPLOADED' || status === 'QUEUED') return { title: 'Preparing the AI scan', detail: 'Your resume is queued and the model is starting.', progress: 20, kind: 'active' };
+  if (status === 'PARSING') return { title: 'AI is extracting your profile', detail: 'Finding your experience, education, skills, projects and more.', progress: 0, kind: 'active' };
+  if (status === 'EXTRACTING' || status === 'PROCESSING') return { title: 'Reading your resume', detail: 'Preparing the text for the AI scan.', progress: 0, kind: 'active' };
+  if (status === 'UPLOADED' || status === 'QUEUED') return { title: 'Preparing the AI scan', detail: 'Your resume is queued and the model is starting.', progress: 0, kind: 'active' };
   return { title: 'Ready for AI extraction', detail: 'Your uploaded resume will be scanned automatically.', progress: 0, kind: 'neutral' };
 }
 
@@ -79,6 +79,7 @@ export function CandidateResumeManager({
   const [extractionReady, setExtractionReady] = useState(initialExtractionReady);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadName, setUploadName] = useState('');
   const [dragging, setDragging] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -92,16 +93,15 @@ export function CandidateResumeManager({
   }, []);
 
   useEffect(() => {
-    const pending = resumes.some((resume) =>
-      ['UPLOADED', 'EXTRACTING', 'PARSING'].includes(resume.parseJobs[0]?.status ?? '') ||
-      (resume.parseJobs[0]?.status === 'QUEUED' && !resume.parseJobs[0]?.errorCode),
+    const pending = extractionReady && resumes.some((resume) =>
+      ['UPLOADED', 'QUEUED', 'EXTRACTING', 'PARSING', 'PROCESSING'].includes(resume.parseJobs[0]?.status ?? ''),
     );
     if (!pending) return;
     const timer = window.setInterval(() => {
       void refresh().catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to refresh resume status.'));
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [resumes, refresh]);
+  }, [resumes, refresh, extractionReady]);
 
   async function upload(file?: File) {
     if (!file) return;
@@ -118,6 +118,7 @@ export function CandidateResumeManager({
 
     setBusy(true);
     setUploading(true);
+    setUploadName(file.name);
     try {
       const body = new FormData();
       body.append('file', file);
@@ -139,6 +140,7 @@ export function CandidateResumeManager({
     } finally {
       setBusy(false);
       setUploading(false);
+      setUploadName('');
       if (input.current) input.current.value = '';
     }
   }
@@ -243,6 +245,32 @@ export function CandidateResumeManager({
         <p className="mt-3 text-xs text-ink-3">Your resume is private to your candidate account.</p>
       </div>
 
+      {(uploading || resumes.some((resume) => ['UPLOADED', 'QUEUED', 'EXTRACTING', 'PARSING', 'PROCESSING'].includes(resume.parseJobs[0]?.status ?? ''))) && (
+        <div role="status" aria-live="polite" className="rounded-card border border-line bg-surface p-5 sm:p-6">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-ink"><LoaderCircle size={20} className="animate-spin" /></span>
+            <div>
+              <h2 className="text-base font-semibold text-ink">Preparing your professional profile</h2>
+              <p className="text-xs text-ink-2">{uploading ? uploadName : 'We will keep this status updated from your resume processing job.'}</p>
+            </div>
+          </div>
+          <ol className="mt-5 space-y-3 border-l-2 border-line pl-4">
+            {[
+              { label: 'Secure resume upload', complete: !uploading },
+              { label: 'Reading document text', complete: !uploading && resumes.some((r) => ['PARSING', 'COMPLETED', 'REVIEW_REQUIRED'].includes(r.parseJobs[0]?.status ?? '')) },
+              { label: 'AI analysis of your work experience and skills', complete: resumes.some((r) => ['COMPLETED', 'REVIEW_REQUIRED'].includes(r.parseJobs[0]?.status ?? '')) },
+              { label: 'Saving profile information for review', complete: resumes.some((r) => ['COMPLETED', 'REVIEW_REQUIRED'].includes(r.parseJobs[0]?.status ?? '')) },
+            ].map((step) => (
+              <li key={step.label} className="flex items-center gap-2 text-sm text-ink-2">
+                {step.complete ? <CheckCircle2 size={16} className="text-positive" /> : <LoaderCircle size={16} className="animate-spin text-ink-3" />}
+                {step.label}
+              </li>
+            ))}
+          </ol>
+          <p className="mt-4 text-xs text-ink-3">Processing time depends on document size and the configured AI service. The stages above reflect server status, not an estimated percentage.</p>
+        </div>
+      )}
+
       {message ? <p role="status" className="rounded-xl bg-muted px-4 py-3 text-sm text-ink">{message}</p> : null}
       {error ? <p role="alert" className="rounded-xl bg-critical/10 px-4 py-3 text-sm text-critical">{error}</p> : null}
 
@@ -301,12 +329,12 @@ export function CandidateResumeManager({
                         aria-label="AI resume extraction progress"
                         aria-valuemin={0}
                         aria-valuemax={100}
-                        aria-valuenow={status.progress}
+                        aria-valuetext="Processing (time remaining varies)"
                         className="mt-3 h-1.5 overflow-hidden rounded-full bg-line"
                       >
                         <div
                           className="h-full rounded-full bg-ink transition-[width] duration-500"
-                          style={{ width: `${status.progress}%` }}
+                          style={{ width: '100%', animation: 'pulse 1.5s ease-in-out infinite' }}
                         />
                       </div>
                     ) : null}
