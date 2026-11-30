@@ -90,6 +90,7 @@ export function CandidateResumeManager({
     const data = await responseData(response);
     if (!response.ok) throw new Error(data.error ?? 'Unable to refresh your resumes.');
     setResumes(data.resumes);
+    setExtractionReady(data.extractionConfigured === true);
   }, []);
 
   useEffect(() => {
@@ -178,6 +179,8 @@ export function CandidateResumeManager({
     }
   }
 
+  const activeResume = resumes.find(r => ['UPLOADED','QUEUED','EXTRACTING','PARSING','PROCESSING'].includes(r.parseJobs[0]?.status ?? ''));
+  const activeStatus = activeResume?.parseJobs[0]?.status;
   return (
     <section className="space-y-6">
       <div className={`rounded-card border p-5 sm:p-6 ${extractionReady ? 'border-line bg-surface' : 'border-caution/30 bg-caution/5'}`}>
@@ -245,24 +248,24 @@ export function CandidateResumeManager({
         <p className="mt-3 text-xs text-ink-3">Your resume is private to your candidate account.</p>
       </div>
 
-      {(uploading || resumes.some((resume) => ['UPLOADED', 'QUEUED', 'EXTRACTING', 'PARSING', 'PROCESSING'].includes(resume.parseJobs[0]?.status ?? ''))) && (
+      {(uploading || (extractionReady && activeResume)) && (
         <div role="status" aria-live="polite" className="rounded-card border border-line bg-surface p-5 sm:p-6">
           <div className="flex items-center gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-ink"><LoaderCircle size={20} className="animate-spin" /></span>
             <div>
               <h2 className="text-base font-semibold text-ink">Preparing your professional profile</h2>
-              <p className="text-xs text-ink-2">{uploading ? uploadName : 'We will keep this status updated from your resume processing job.'}</p>
+              <p className="text-xs text-ink-2">{uploading ? uploadName : activeResume?.originalFilename}</p>
             </div>
           </div>
           <ol className="mt-5 space-y-3 border-l-2 border-line pl-4">
             {[
               { label: 'Secure resume upload', complete: !uploading },
-              { label: 'Reading document text', complete: !uploading && resumes.some((r) => ['PARSING', 'COMPLETED', 'REVIEW_REQUIRED'].includes(r.parseJobs[0]?.status ?? '')) },
-              { label: 'AI analysis of your work experience and skills', complete: resumes.some((r) => ['COMPLETED', 'REVIEW_REQUIRED'].includes(r.parseJobs[0]?.status ?? '')) },
-              { label: 'Saving profile information for review', complete: resumes.some((r) => ['COMPLETED', 'REVIEW_REQUIRED'].includes(r.parseJobs[0]?.status ?? '')) },
-            ].map((step) => (
+              { label: 'Reading document text', complete: !uploading && activeStatus === 'PARSING' },
+              { label: 'AI analysis of your work experience and skills', complete: false },
+              { label: 'Saving profile information for review', complete: false },
+            ].map((step, index) => (
               <li key={step.label} className="flex items-center gap-2 text-sm text-ink-2">
-                {step.complete ? <CheckCircle2 size={16} className="text-positive" /> : <LoaderCircle size={16} className="animate-spin text-ink-3" />}
+                {step.complete ? <CheckCircle2 size={16} className="text-positive" /> : (index === (uploading ? 0 : activeStatus === 'PARSING' ? 2 : 1) ? <LoaderCircle size={16} className="animate-spin text-ink-3" /> : <span className="size-4 rounded-full border border-line" />)}
                 {step.label}
               </li>
             ))}
