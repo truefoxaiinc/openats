@@ -40,7 +40,13 @@ services:
       CANDIDATE_S3_REGION: ${CANDIDATE_S3_REGION:-auto}
       # Resume parsing (docs/resume-parsing.md): a Groq key, or a model on
       # your own machine through Ollama's OpenAI-compatible endpoint.
-      # GROQ_API_KEY: ""
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      RESUME_PARSER: ${RESUME_PARSER:-}
+      RESUME_PARSER_API_KEY: ${RESUME_PARSER_API_KEY:-}
+      RESUME_PARSER_BASE_URL: ${RESUME_PARSER_BASE_URL:-}
+      RESUME_PARSER_MODEL: ${RESUME_PARSER_MODEL:-}
+      RESUME_PARSER_TIMEOUT_MS: ${RESUME_PARSER_TIMEOUT_MS:-}
+      RESUME_PARSER_MAX_CHARS: ${RESUME_PARSER_MAX_CHARS:-}
       # RESUME_PARSER_BASE_URL: http://host.docker.internal:11434/v1
       # RESUME_PARSER_MODEL: gpt-oss:20b
       # RESUME_PARSER_TIMEOUT_MS: "120000"
@@ -69,14 +75,14 @@ services:
       while true; do
         sleep 60;
         curl -sf -H "$$auth" http://app:3000/api/cron/imports >/dev/null 2>&1 &
-        i=$$((i + 1));
+        curl -sf --max-time 300 -H "$auth" http://app:3000/api/cron/resume-parse >/dev/null 2>&1 &
+        i=$((i + 1));
         if [ $$((i % 10)) -eq 0 ]; then
           curl -sf -H "$$auth" http://app:3000/api/cron/emails >/dev/null 2>&1;
           curl -sf -H "$$auth" http://app:3000/api/cron/webhooks >/dev/null 2>&1;
           curl -sf -H "$$auth" http://app:3000/api/cron/retention >/dev/null 2>&1;
           curl -sf -H "$$auth" http://app:3000/api/cron/resume-text >/dev/null 2>&1 &
           curl -sf -H "$$auth" http://app:3000/api/cron/ocr >/dev/null 2>&1 &
-          curl -sf -H "$$auth" http://app:3000/api/cron/resume-parse >/dev/null 2>&1 &
           curl -sf -H "$$auth" http://app:3000/api/cron/transcripts >/dev/null 2>&1 &
         fi;
       done'

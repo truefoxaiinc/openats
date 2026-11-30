@@ -9,7 +9,11 @@ export const runtime = 'nodejs';
 export async function GET() {
  const account=await requireCandidateAccount();
  const resumes=await db.candidateResume.findMany({where:{candidateAccountId:account.id},orderBy:{createdAt:'desc'},select:{id:true,originalFilename:true,mimeType:true,sizeBytes:true,isPrimary:true,status:true,createdAt:true,parseJobs:{orderBy:{createdAt:'desc'},take:1,select:{id:true,status:true,attempts:true,maxAttempts:true,errorCode:true,safeErrorMessage:true,completedAt:true}}}});
- return NextResponse.json({resumes});
+ const parser=resumeParserConfig();
+ if(parser.state==='on' && resumes.some(r=>['UPLOADED','QUEUED','EXTRACTING','PARSING','PROCESSING'].includes(r.parseJobs[0]?.status ?? ''))) {
+  after(()=>processCandidateResumeJobs(1,account.id).catch(()=>console.error('[candidate-resume] queue recovery failed')));
+ }
+ return NextResponse.json({resumes,extractionConfigured:parser.state==='on'});
 }
 export async function POST(request:Request) {
  if(!(await sameOriginRequest(request))) return NextResponse.json({error:'Invalid request origin.'},{status:403});
@@ -21,7 +25,7 @@ export async function POST(request:Request) {
   const bytes=new Uint8Array(await file.arrayBuffer()); const checked=validateCandidateResume(bytes,file.type||'application/octet-stream');
   if(checked.format!=='pdf'&&checked.format!=='docx') return NextResponse.json({error:'Only PDF and DOCX resumes are supported.'},{status:415});
   const resume=await storeCandidateResume({candidateAccountId:account.id,filename:file.name,declaredMime:file.type||'application/octet-stream',data:bytes,isPrimary:true});
-  try { const job=await db.candidateResumeParseJob.create({data:{candidateAccountId:account.id,candidateResumeId:resume.id,status:'UPLOADED',availableAt:new Date()},select:{id:true,status:true}}); const parser=resumeParserConfig(); if(parser.state==='on') after(() => processCandidateResumeJobs(1).catch(() => console.error('[candidate-resume] background extraction failed'))); return NextResponse.json({resume,job,extractionConfigured:parser.state==='on',parserState:parser.state==='misconfigured'?parser.reason:parser.state},{status:201}); }
+  try { const job=await db.candidateResumeParseJob.create({data:{candidateAccountId:account.id,candidateResumeId:resume.id,status:'UPLOADED',availableAt:new Date()},select:{id:true,status:true}}); const parser=resumeParserConfig(); if(parser.state==='on') after(() => processCandidateResumeJobs(1,account.id).catch(() => console.error('[candidate-resume] background extraction failed'))); return NextResponse.json({resume,job,extractionConfigured:parser.state==='on',parserState:parser.state==='misconfigured'?parser.reason:parser.state},{status:201}); }
   catch(error) { await deleteCandidateResume(account.id,resume.id).catch(() => undefined); throw error; }
  } catch(error) {
   const message=error instanceof Error?error.message:'';
