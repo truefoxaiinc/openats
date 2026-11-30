@@ -185,12 +185,23 @@ async function persist(accountId: string, resumeId: string, parsed: ReturnType<t
     return count;
   }, { isolationLevel: 'Serializable' });
 }
+// A request may end before its after() callback finishes. Reclaim interrupted jobs
+// after the maximum model timeout plus a safety window; never reclaim a live scan.
+const STALE_JOB_MS = 10 * 60 * 1000;
+
 export async function processCandidateResumeJobs(limit=5) {
  const config=resumeParserConfig(); if(config.state!=='on') return {state:config.state,processed:0};
- const jobs=await db.candidateResumeParseJob.findMany({where:{status:{in:['UPLOADED','QUEUED','FAILED']},availableAt:{lte:new Date()},attempts:{lt:3}},orderBy:{createdAt:'asc'},take:Math.max(1,Math.min(limit,10)),select:{id:true,candidateAccountId:true,candidateResumeId:true,attempts:true,maxAttempts:true}});
+ const now = new Date();
+ const staleBefore = new Date(now.getTime() - STALE_JOB_MS);
+ await db.candidateResumeParseJob.updateMany({
+  where: { status: { in: ['EXTRACTING', 'PARSING', 'PROCESSING'] }, startedAt: { lt: staleBefore } },
+  data: { status: 'QUEUED', availableAt: now, startedAt: null, errorCode: 'interrupted', safeErrorMessage: 'The previous scan was interrupted. Retrying automatically.' },
+ });
+ const jobs=await db.candidateResumeParseJob.findMany({where:{status:{in:['UPLOADED','QUEUED','FAILED']},availableAt:{lte:now},attempts:{lt:3}},orderBy:{createdAt:'asc'},take:Math.max(1,Math.min(limit,10)),select:{id:true,candidateAccountId:true,candidateResumeId:true,attempts:true,maxAttempts:true}});
  let processed=0;
  for(const job of jobs) {
-  const claimed=await db.candidateResumeParseJob.updateMany({where:{id:job.id,status:{in:['UPLOADED','QUEUED','FAILED']},attempts:{lt:3}},data:{status:'EXTRACTING',attempts:{increment:1},lastAttemptAt:new Date(),startedAt:new Date(),errorCode:null,safeErrorMessage:null}});
+  if (job.attempts >= job.maxAttempts) continue;
+  const claimed=await db.candidateResumeParseJob.updateMany({where:{id:job.id,status:{in:['UPLOADED','QUEUED','FAILED']},attempts:job.attempts},data:{status:'EXTRACTING',attempts:{increment:1},lastAttemptAt:new Date(),startedAt:new Date(),errorCode:null,safeErrorMessage:null}});
   if(!claimed.count) continue; processed++;
   try {
    const opened=await openCandidateResume(job.candidateAccountId,job.candidateResumeId);
