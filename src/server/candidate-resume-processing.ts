@@ -197,10 +197,13 @@ export async function processCandidateResumeJobs(limit=5) {
   where: { status: { in: ['EXTRACTING', 'PARSING', 'PROCESSING'] }, startedAt: { lt: staleBefore } },
   data: { status: 'QUEUED', availableAt: now, startedAt: null, errorCode: 'interrupted', safeErrorMessage: 'The previous scan was interrupted. Retrying automatically.' },
  });
- const jobs=await db.candidateResumeParseJob.findMany({where:{status:{in:['UPLOADED','QUEUED','FAILED']},availableAt:{lte:now},attempts:{lt:3}},orderBy:{createdAt:'asc'},take:Math.max(1,Math.min(limit,10)),select:{id:true,candidateAccountId:true,candidateResumeId:true,attempts:true,maxAttempts:true}});
+ const jobs=await db.candidateResumeParseJob.findMany({where:{status:{in:['UPLOADED','QUEUED','FAILED']},availableAt:{lte:now}},orderBy:{createdAt:'asc'},take:Math.max(1,Math.min(limit,10)),select:{id:true,candidateAccountId:true,candidateResumeId:true,attempts:true,maxAttempts:true}});
  let processed=0;
  for(const job of jobs) {
-  if (job.attempts >= job.maxAttempts) continue;
+  if (job.attempts >= job.maxAttempts) {
+   await db.candidateResumeParseJob.updateMany({where:{id:job.id,status:{in:['UPLOADED','QUEUED','FAILED']}},data:{status:'FAILED',errorCode:'retry_limit_reached',safeErrorMessage:'Automatic retry limit reached. Upload a new resume to start a fresh scan.',completedAt:new Date()}});
+   continue;
+  }
   const claimed=await db.candidateResumeParseJob.updateMany({where:{id:job.id,status:{in:['UPLOADED','QUEUED','FAILED']},attempts:job.attempts},data:{status:'EXTRACTING',attempts:{increment:1},lastAttemptAt:new Date(),startedAt:new Date(),errorCode:null,safeErrorMessage:null}});
   if(!claimed.count) continue; processed++;
   try {
@@ -211,7 +214,7 @@ export async function processCandidateResumeJobs(limit=5) {
    await db.candidateResumeParseJob.update({where:{id:job.id},data:{status:'PARSING'}});
    const result=await completeResumeJson(config,sanitizeResumeText(extracted.text,config.maxChars));
    const parsed=validateParsedResume(result.raw,extracted.text);
-   const count=await persist(job.candidateAccountId,job.candidateResumeId,parsed.profile);
+   const count=parsed.empty?0:await persist(job.candidateAccountId,job.candidateResumeId,parsed.profile);
    await db.candidateResumeParseJob.update({where:{id:job.id},data:{status:count?'COMPLETED':'REVIEW_REQUIRED',completedAt:new Date(),safeErrorMessage:count?null:'Resume stored. Review your profile and add missing information.',extractionMetadata:{extractorVersion:extracted.version,textCharacters:extracted.text.length,fieldsSaved:count,provider:config.providerLabel,model:config.model}}});
   } catch(error) {
    const code=error&&typeof error==='object'&&'code'in error&&typeof error.code==='string'?error.code:'provider_failed'; const attempt=job.attempts+1; const failed=attempt>=job.maxAttempts;
