@@ -1385,7 +1385,11 @@ describe.skipIf(!hasDb)('pinpoint adapter', () => {
     expect(hiredAtOffer.archivedAt).toBeNull();
     expect(hiredAtOffer.stageChangedAt.toISOString()).toBe('2026-08-20T10:00:00.000Z');
     expect(hiredAtOffer.stageTransitions.map((t) => t.toStage.name)).toEqual(['Applied', 'Offer', 'Hired']);
-    expect(Math.abs(hiredAtOffer.stageTransitions[1].occurredAt.getTime() - (Date.now() - 40 * DAY))).toBeLessThan(60 * 60_000);
+    // Pinpoint's days-in-stage value is relative to now, even for an older hire.
+    // The synthesized offer entry must never fall after the recorded hired_at.
+    const latestPossibleOfferAt = new Date('2026-08-20T10:00:00.000Z').getTime() - 1;
+    const expectedOfferAt = Math.min(Date.now() - 40 * DAY, latestPossibleOfferAt);
+    expect(Math.abs(hiredAtOffer.stageTransitions[1].occurredAt.getTime() - expectedOfferAt)).toBeLessThan(60_000);
 
     const active = byId('562500');
     expect(active).toMatchObject({ status: 'ACTIVE', origin: 'SOURCED', source: 'Sourced on GitHub', confidential: true, ownerId: run.adminId });

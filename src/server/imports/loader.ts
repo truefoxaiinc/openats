@@ -1276,7 +1276,7 @@ export function createLoader(deps: LoaderDeps): Loader {
             data: { orgId, provider, kind: 'file', externalId: String(f.externalId), internalId: stored.id, created: true, jobId },
           });
           return stored.id;
-        });
+        }, { timeout: 15_000 });
         refCache.set(`file:${f.externalId}`, storedId);
         bump('created.file');
         if (asResume) {
