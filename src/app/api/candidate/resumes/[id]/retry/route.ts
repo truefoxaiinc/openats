@@ -57,7 +57,7 @@ export async function POST(request: Request, context: Context) {
     return NextResponse.json({ error: 'Resume status changed. Refresh and try again.' }, { status: 409 });
   }
 
-  after(() => processCandidateResumeJobs(1).catch((error) => {
+  after(() => processCandidateResumeJobs(1,account.id).catch((error) => {
     console.error('[candidate-resume] retry extraction failed', {
       candidateAccountId: account.id,
       error: error instanceof Error ? error.name : 'Error',
