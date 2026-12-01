@@ -29,7 +29,6 @@ export async function getCandidateSession() {
       tokenHash: hashOpaqueToken(token),
       revokedAt: null,
       expiresAt: { gt: new Date() },
-      candidateAccount: { emailVerifiedAt: { not: null } },
     },
     select: {
       id: true,
