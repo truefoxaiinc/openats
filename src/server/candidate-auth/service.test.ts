@@ -70,7 +70,7 @@ describe('candidate registration consent validation', () => {
 });
 
 describe.skipIf(!databaseAvailable)('candidate registration persistence', () => {
-  it('auto-verifies and allows password login without SMTP outside production', async () => {
+  it('allows password login without SMTP without marking email verified', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('SMTP_URL', '');
     const email = `candidate-${randomUUID()}@example.test`;
@@ -84,10 +84,10 @@ describe.skipIf(!databaseAvailable)('candidate registration persistence', () => 
       termsAccepted: true,
       privacyPolicyAccepted: true,
     });
-    expect(result).toEqual({ ok: true, autoVerified: true });
+    expect(result).toEqual({ ok: true, autoVerified: false });
 
     const account = await db.candidateAccount.findUniqueOrThrow({ where: { email } });
-    expect(account.emailVerifiedAt).toBeInstanceOf(Date);
+    expect(account.emailVerifiedAt).toBeNull();
     expect(await loginCandidate({ email, password })).toEqual({ ok: true });
   });
 

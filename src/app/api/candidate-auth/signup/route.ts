@@ -14,9 +14,7 @@ export async function POST(request: Request) {
     const result = await registerCandidate(body);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
     return NextResponse.json({
-      message: result.autoVerified
-        ? 'Registration successful. You can now sign in.'
-        : 'If this address can be registered, a verification email will be sent.',
+      message: 'If registration was successful, you can now sign in with your email and password.',
     });
   } catch (error) {
     console.error('[candidate-auth] signup failed', error instanceof Error
