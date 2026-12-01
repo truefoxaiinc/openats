@@ -28,7 +28,7 @@ export default async function CandidateDashboardPage() {
   const account = await requireCandidateAccount();
   const [candidateApplications, links, profile, resumes, publishedJobsCount, recentJobs] = await Promise.all([
     db.candidateApplication.findMany({
-      where: { candidateAccountId: account.id },
+      where: { candidateAccountId: account.id, opportunity: { confidential: false, contact: { isAnonymized: false } } },
       orderBy: { createdAt: 'desc' },
       include: {
         opportunity: {
@@ -49,7 +49,7 @@ export default async function CandidateDashboardPage() {
         select: {
           name: true,
           opportunities: {
-            where: { confidential: false },
+            where: { confidential: false, candidateApplication: { is: null } },
             orderBy: { createdAt: 'desc' },
             include: {
               org: { select: { name: true } },
@@ -105,7 +105,7 @@ export default async function CandidateDashboardPage() {
           <Link href="/candidate/jobs" className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white">Explore jobs <ArrowUpRight size={15}/></Link>
         </header>
         <section aria-label="Career overview" className="mt-6 grid gap-3 sm:grid-cols-3">
-          {[{label:'Applications',value:applications.length,href:'#applications',Icon:BriefcaseBusiness},{label:'Available jobs',value:publishedJobsCount,href:'/candidate/jobs',Icon:BriefcaseBusiness},{label:'Saved resumes',value:resumes.length,href:'/candidate/resumes',Icon:FileText}].map(({label,value,href,Icon})=><Link key={label} href={href} className="rounded-card border border-line bg-surface p-4 hover:border-ink-3"><div className="flex items-center justify-between text-ink-2"><Icon size={17}/><ArrowUpRight size={14}/></div><p className="mt-3 text-2xl font-semibold tabular-nums text-ink">{value}</p><p className="mt-1 text-sm text-ink-2">{label}</p></Link>)}
+          {[{label:'Applications',value:applications.length,href:'/candidate/applications',Icon:BriefcaseBusiness},{label:'Available jobs',value:publishedJobsCount,href:'/candidate/jobs',Icon:BriefcaseBusiness},{label:'Saved resumes',value:resumes.length,href:'/candidate/resumes',Icon:FileText}].map(({label,value,href,Icon})=><Link key={label} href={href} className="rounded-card border border-line bg-surface p-4 hover:border-ink-3"><div className="flex items-center justify-between text-ink-2"><Icon size={17}/><ArrowUpRight size={14}/></div><p className="mt-3 text-2xl font-semibold tabular-nums text-ink">{value}</p><p className="mt-1 text-sm text-ink-2">{label}</p></Link>)}
         </section>
         <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
           <section className="min-w-0 rounded-card border border-line bg-surface p-5">
