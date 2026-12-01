@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BriefcaseBusiness, FileText, Home, UserRound } from 'lucide-react';
+import { BriefcaseBusiness, ClipboardList, FileText, Home, UserRound } from 'lucide-react';
 import { SourceLockup } from '@/components/powered-by';
 import { CandidateLogoutButton } from '@/components/candidate-logout-button';
 import { cn } from '@/lib/utils';
@@ -11,6 +11,7 @@ const nav = [
   { href: '/candidate/dashboard', label: 'Overview', icon: Home },
   { href: '/candidate/profile', label: 'My profile', icon: UserRound },
   { href: '/candidate/jobs', label: 'Find jobs', icon: BriefcaseBusiness },
+  { href: '/candidate/applications', label: 'My applications', icon: ClipboardList },
   { href: '/candidate/resumes', label: 'My resumes', icon: FileText },
 ];
 
