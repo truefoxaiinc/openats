@@ -6,9 +6,9 @@ import {
   Field,
   btnPrimary,
   inputClass,
-  textareaClass,
   noAutofill,
 } from '@/components/form-controls';
+import { JobDescriptionEditor } from '@/components/job-description-editor';
 import { FormSelect } from '@/components/form-select';
 import { TextSwap } from '@/components/ui/motion';
 
@@ -81,12 +81,7 @@ export function NewPostingForm({
       </div>
 
       <Field label="Description">
-        <textarea {...noAutofill}
-          name="description"
-          rows={6}
-          placeholder="What the role is, what you'll do, what you're looking for…"
-          className={textareaClass}
-        />
+        <JobDescriptionEditor />
       </Field>
 
       {state?.error ? (
