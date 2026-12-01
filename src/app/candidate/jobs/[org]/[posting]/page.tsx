@@ -72,7 +72,7 @@ export default async function CandidateJobDetailPage({ params }: Context) {
             {posting.location ? <Badge><span className="inline-flex items-center gap-1"><MapPin size={12}/>{posting.location}</span></Badge> : null}
             <Badge>{workplace}</Badge>
             <Badge>{commitment}</Badge>
-            {pay ? <Badge>{pay}</Badge> : null}
+            <Badge>{pay ?? 'Salary not disclosed'}</Badge>
           </div>
           <p className="mt-4 text-xs text-ink-3">Published {posting.createdAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</p>
         </header>
@@ -83,6 +83,7 @@ export default async function CandidateJobDetailPage({ params }: Context) {
           </section>
         ) : null}
         <section className="mt-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface p-5"><div><h2 className="text-base font-semibold text-ink">Prepare your resume</h2><p className="mt-1 text-sm text-ink-2">Choose a professional template and preview your saved profile for this role.</p></div><Link href={`/candidate/jobs/${encodeURIComponent(orgSlug)}/${encodeURIComponent(postingSlug)}/resume`} className="inline-flex h-10 items-center rounded-full bg-ink px-5 text-sm font-medium text-white">Build resume</Link></div>
           <h2 className="mb-3 text-lg font-semibold text-ink">Apply for this role</h2>
           <CandidateJobApplyForm
             orgSlug={orgSlug}
