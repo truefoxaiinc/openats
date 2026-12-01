@@ -8,7 +8,8 @@ import { CandidateLogoutButton } from '@/components/candidate-logout-button';
 import { cn } from '@/lib/utils';
 
 const nav = [
-  { href: '/candidate/dashboard', label: 'Dashboard', icon: Home },
+  { href: '/candidate/dashboard', label: 'Overview', icon: Home },
+  { href: '/candidate/profile', label: 'My profile', icon: UserRound },
   { href: '/candidate/jobs', label: 'Find jobs', icon: BriefcaseBusiness },
   { href: '/candidate/resumes', label: 'My resumes', icon: FileText },
 ];
@@ -34,7 +35,8 @@ export function CandidateWorkspaceShell({ children }: { children: React.ReactNod
           </span>
         </div>
 
-        <nav aria-label="Candidate navigation" className="flex flex-1 flex-col gap-0.5 px-3">
+        <nav aria-label="Candidate navigation" className="flex flex-1 flex-col gap-1 px-3">
+          <p className="px-3 pb-2 text-xs font-medium text-ink-3">Workspace</p>
           {nav.map(({ href, label, icon: Icon }) => {
             const active = isActive(href);
             return (
@@ -72,7 +74,7 @@ export function CandidateWorkspaceShell({ children }: { children: React.ReactNod
       </main>
 
       <nav aria-label="Candidate navigation" className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4 md:hidden">
-        <div className="flex items-center gap-1 rounded-full bg-surface p-1.5 shadow-float">
+        <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-full bg-surface p-1.5 shadow-float">
           {nav.map(({ href, label, icon: Icon }) => {
             const active = isActive(href);
             return (
@@ -81,7 +83,7 @@ export function CandidateWorkspaceShell({ children }: { children: React.ReactNod
                 href={href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex h-12 min-w-20 flex-col items-center justify-center gap-0.5 rounded-full px-2 text-2xs transition-colors duration-[120ms]',
+                  'flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-2 text-2xs transition-colors duration-[120ms]',
                   active ? 'bg-muted text-ink' : 'text-ink-2',
                 )}
               >
