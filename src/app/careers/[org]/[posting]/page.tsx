@@ -1,3 +1,4 @@
+import { JobDescription } from '@/components/job-description';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, MapPin } from 'lucide-react';
@@ -89,7 +90,7 @@ export default async function PostingPage({
       </p>
 
       {description ? (
-        <div className="mt-8 max-w-prose whitespace-pre-wrap text-md text-ink">{description}</div>
+        <div className="mt-8 max-w-prose"><JobDescription description={description}/></div>
       ) : null}
 
       <div className="mt-12 rounded-card bg-surface p-8">
