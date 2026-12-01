@@ -8,6 +8,7 @@ export async function POST(request: Request) {
   if (!(await sameOriginRequest(request))) return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 });
   const session = await getCandidateSession();
   if (!session) return NextResponse.json({ error: 'Sign in with a verified candidate account first.' }, { status: 401 });
+  if (!session.candidateAccount.emailVerifiedAt) return NextResponse.json({ error: 'Verify your email before connecting application history.' }, { status: 403 });
   try {
     if (!(await allowCandidateAuthAttempt(request, 'claim-applications', session.candidateAccount.id, 3, 60 * 60_000))) return NextResponse.json({ error: 'Too many requests. Try again later.' }, { status: 429 });
     await requestApplicationClaim(session.candidateAccount.id);
