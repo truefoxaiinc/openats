@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { db } from '@/lib/db';
+import { requireCandidateAccount } from '@/server/candidate-auth/guards';
 import { CandidateWorkspaceShell } from '@/components/candidate-workspace-shell';
 import { Badge } from '@/components/ui/primitives';
 
@@ -14,9 +15,13 @@ export const metadata: Metadata = {
 export default async function CandidateJobsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; location?: string; workplace?: string; commitment?: string }>;
+  searchParams: Promise<{ q?: string; location?: string; workplace?: string; commitment?: string; sort?: string }>;
 }) {
+  const account = await requireCandidateAccount();
   const params = await searchParams;
+  const matched = params.sort === 'matched';
+  const profile = await db.candidateProfile.findUnique({ where: { candidateAccountId: account.id }, select: { skills: { select: { name: true } } } });
+  const skills = [...new Set((profile?.skills ?? []).map(s => s.name.trim().toLowerCase()).filter(Boolean))];
   const q = (params.q ?? '').trim().slice(0, 100);
   const location = (params.location ?? '').trim().slice(0, 100);
   const workplace = params.workplace ?? '';
@@ -45,18 +50,33 @@ export default async function CandidateJobsPage({
     select: {
       id: true, slug: true, title: true, location: true, workplaceType: true,
       commitment: true, salaryMin: true, salaryMax: true, salaryCurrency: true,
-      createdAt: true,
+      createdAt: true, content: true,
       org: { select: { name: true, slug: true } },
       department: { select: { name: true } },
       clientCompany: { select: { name: true } },
     },
   });
 
+  const ranked = postings.map(posting => {
+    const description = posting.content && typeof posting.content === 'object' && 'description' in posting.content && typeof posting.content.description === 'string' ? posting.content.description : '';
+    const words = (posting.title + ' ' + description.replace(/<[^>]*>/g, ' ')).toLowerCase();
+    const hits = skills.filter(skill => {
+      const index = words.indexOf(skill);
+      let start = index;
+      while (start >= 0) {
+        if (!/[a-z0-9]/.test(words[start - 1] ?? '') && !/[a-z0-9]/.test(words[start + skill.length] ?? '')) return true;
+        start = words.indexOf(skill, start + 1);
+      }
+      return false;
+    });
+    return { posting, hits };
+  });
+  if (matched) ranked.sort((a,b) => b.hits.length - a.hits.length);
   const workplaceLabel = (value: string) => ({ REMOTE: 'Remote', HYBRID: 'Hybrid', ONSITE: 'On-site' })[value] ?? value;
   const commitmentLabel = (value: string) => ({ FULL_TIME: 'Full-time', PART_TIME: 'Part-time', CONTRACT: 'Contract', INTERNSHIP: 'Internship' })[value] ?? value;
   const salary = (min: number | null, max: number | null, currency: string | null) => {
     if (min == null && max == null) return null;
-    const unit = currency ?? 'USD';
+    const unit = currency ?? '';
     const format = (amount: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(amount);
     return min != null && max != null ? `${unit} ${format(min)}–${format(max)}` : min != null ? `From ${unit} ${format(min)}` : `Up to ${unit} ${format(max!)}`;
   };
@@ -74,6 +94,7 @@ export default async function CandidateJobsPage({
         </div>
 
         <form method="get" className="mt-6 grid gap-3 rounded-card border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
+          <input type="hidden" name="sort" value={matched ? "matched" : ""} />
           <label className="flex flex-col gap-1.5 text-xs font-medium text-ink-2">
             Search jobs or companies
             <input name="q" defaultValue={q} placeholder="Job title, skill, company…" className="h-10 rounded-field border border-line bg-canvas px-3 text-sm text-ink outline-none focus:border-ink-3" />
@@ -100,8 +121,13 @@ export default async function CandidateJobsPage({
           </div>
         </form>
 
+        <nav aria-label="Job ordering" className="mt-6 flex items-center gap-4 border-b border-line text-sm">
+          <Link href={`/candidate/jobs?${new URLSearchParams({q,location,workplace,commitment})}`} className={`pb-3 ${!matched ? "border-b-2 border-ink font-medium text-ink" : "text-ink-2"}`}>Recent jobs</Link>
+          <Link href={`/candidate/jobs?${new URLSearchParams({q,location,workplace,commitment,sort:"matched"})}`} className={`pb-3 ${matched ? "border-b-2 border-ink font-medium text-ink" : "text-ink-2"}`}>Skill matches</Link>
+        </nav>
+        {matched && <p className="mt-3 text-xs text-ink-3">{skills.length ? "Ranked by profile skills mentioned in the latest 100 matching postings. This is keyword overlap, not an AI suitability score." : "Add skills to your profile to see relevant matches."}</p>}
         <section aria-label="Published jobs" className="mt-6 space-y-3">
-          {postings.length ? postings.map((posting) => {
+          {postings.length ? ranked.map(({posting, hits}) => {
             const pay = salary(posting.salaryMin, posting.salaryMax, posting.salaryCurrency);
             const company = posting.clientCompany?.name ?? posting.org.name;
             return (
@@ -114,8 +140,9 @@ export default async function CandidateJobsPage({
                       {posting.location ? <Badge>{posting.location}</Badge> : null}
                       <Badge>{workplaceLabel(posting.workplaceType)}</Badge>
                       <Badge>{commitmentLabel(posting.commitment)}</Badge>
-                      {pay ? <Badge>{pay}</Badge> : null}
+                      <Badge>{pay ?? 'Salary not disclosed'}</Badge>
                     </div>
+                    {matched && skills.length > 0 && <p className="mt-3 text-sm text-ink-2">{hits.length ? `Matching skills: ${hits.join(", ")}` : "No profile skills found in the posting text."}</p>}
                     <p className="mt-3 text-xs text-ink-3">Published {posting.createdAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</p>
                   </div>
                   <Link href={`/candidate/jobs/${posting.org.slug}/${posting.slug}`} className="inline-flex h-9 shrink-0 items-center justify-center rounded-full border border-line px-4 text-sm font-medium text-ink transition-colors hover:bg-muted">View job & apply</Link>
