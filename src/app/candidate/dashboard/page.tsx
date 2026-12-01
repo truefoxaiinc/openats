@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { BriefcaseBusiness, FileText, UserRound } from 'lucide-react';
+import { BriefcaseBusiness, FileText, UserRound, ArrowUpRight, MapPin } from 'lucide-react';
 import { db } from '@/lib/db';
 import { Badge } from '@/components/ui/primitives';
 import { CandidateClaimButton } from '@/components/candidate-claim-button';
@@ -26,7 +26,7 @@ const statusTone: Record<string, 'positive' | 'critical' | 'neutral' | 'info' | 
 
 export default async function CandidateDashboardPage() {
   const account = await requireCandidateAccount();
-  const [candidateApplications, links, profile, resumes, publishedJobsCount] = await Promise.all([
+  const [candidateApplications, links, profile, resumes, publishedJobsCount, recentJobs] = await Promise.all([
     db.candidateApplication.findMany({
       where: { candidateAccountId: account.id },
       orderBy: { createdAt: 'desc' },
@@ -72,6 +72,7 @@ export default async function CandidateDashboardPage() {
       select: { id: true, originalFilename: true, isPrimary: true, parseJobs: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, safeErrorMessage: true } } },
     }),
     db.posting.count({ where: { state: 'PUBLISHED' } }),
+    db.posting.findMany({ where: { state: 'PUBLISHED' }, orderBy: { createdAt: 'desc' }, take: 5, select: { id: true, slug: true, title: true, location: true, workplaceType: true, commitment: true, org: { select: { name: true, slug: true } }, clientCompany: { select: { name: true } } } }),
   ]);
   const directOpportunityIds = new Set(candidateApplications.map((application) => application.opportunityId));
   const directHistory = candidateApplications.map((application) => ({
@@ -99,48 +100,24 @@ export default async function CandidateDashboardPage() {
   return (
     <CandidateWorkspaceShell>
       <div className="w-full">
-        <section className="rounded-card border border-line bg-surface p-6 sm:p-8">
-          <p className="text-xs font-medium text-ink-3">Your account</p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">Hello, {account.name}</h1>
-          <p className="mt-2 text-sm text-ink-2">{account.email}</p>
-          <Badge tone="positive" className="mt-4">Email verified</Badge>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div><p className="text-xs font-medium text-ink-3">Career workspace / Overview</p><h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Hello, {account.name}</h1><p className="mt-1 text-sm text-ink-2">Manage your profile, explore opportunities and track applications.</p></div>
+          <Link href="/candidate/jobs" className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white">Explore jobs <ArrowUpRight size={15}/></Link>
+        </header>
+        <section aria-label="Career overview" className="mt-6 grid gap-3 sm:grid-cols-3">
+          {[{label:'Applications',value:applications.length,href:'#applications',Icon:BriefcaseBusiness},{label:'Available jobs',value:publishedJobsCount,href:'/candidate/jobs',Icon:BriefcaseBusiness},{label:'Saved resumes',value:resumes.length,href:'/candidate/resumes',Icon:FileText}].map(({label,value,href,Icon})=><Link key={label} href={href} className="rounded-card border border-line bg-surface p-4 hover:border-ink-3"><div className="flex items-center justify-between text-ink-2"><Icon size={17}/><ArrowUpRight size={14}/></div><p className="mt-3 text-2xl font-semibold tabular-nums text-ink">{value}</p><p className="mt-1 text-sm text-ink-2">{label}</p></Link>)}
         </section>
-        <section aria-label="Candidate overview" className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <article className="rounded-card border border-line bg-surface p-5">
-            <p className="text-xs font-medium text-ink-3">Applications</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-ink">{applications.length}</p>
-            <p className="mt-1 text-xs text-ink-3">Connected and submitted</p>
-          </article>
-          <article className="rounded-card border border-line bg-surface p-5">
-            <p className="text-xs font-medium text-ink-3">Available jobs</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-ink">{publishedJobsCount}</p>
-            <Link href="/candidate/jobs" className="mt-1 inline-flex text-xs font-medium text-ink underline underline-offset-4">Explore published jobs</Link>
-          </article>
-          <article className="rounded-card border border-line bg-surface p-5">
-            <p className="text-xs font-medium text-ink-3">My resumes</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-ink">{resumes.length}</p>
-            <p className="mt-1 truncate text-xs text-ink-3">{primaryResume?.originalFilename ?? 'No resume uploaded'}</p>
-          </article>
-          <article className="rounded-card border border-line bg-surface p-5">
-            <p className="text-xs font-medium text-ink-3">Profile completion</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-ink">{profileCompletion}%</p>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-ink" style={{ width: `${profileCompletion}%` }} /></div>
-            <Link href="/candidate/profile" className="mt-3 inline-flex h-9 items-center gap-2 rounded-full border border-line px-3 text-xs font-medium text-ink transition-colors hover:bg-muted">
-              <UserRound size={14} strokeWidth={1.75} />
-              View profile
-            </Link>
-          </article>
-        </section>
-        <section className="mt-6 rounded-card border border-line bg-surface p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-ink-3">Resume readiness</p>
-              <p className="mt-1 truncate text-sm font-medium text-ink">{primaryResume?.originalFilename ?? 'Upload your resume to get started'}</p>
-              <p className="mt-1 text-xs text-ink-2">{primaryResume ? (primaryResume.parseJobs[0]?.safeErrorMessage ?? `Latest processing status: ${resumeStatus.toLowerCase().replace(/_/g, ' ')}`) : 'A stored resume is required to apply through your Candidate Portal.'}</p>
-            </div>
-            <Link href="/candidate/resumes" className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-ink hover:bg-muted"><FileText size={15}/> Manage resumes</Link>
-          </div>
-        </section>
+        <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <section className="min-w-0 rounded-card border border-line bg-surface p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold text-ink">Discover opportunities</h2><p className="mt-1 text-xs text-ink-3">Recently published jobs</p></div><Link href="/candidate/jobs?sort=matched" className="text-sm font-medium text-ink underline underline-offset-4">Skill matches</Link></div>
+            <div className="mt-4 divide-y divide-line">{recentJobs.length?recentJobs.map(job=><Link key={job.id} href={'/candidate/jobs/'+encodeURIComponent(job.org.slug)+'/'+encodeURIComponent(job.slug)} className="flex items-start gap-3 py-4 hover:text-ink"><span className="flex size-10 shrink-0 items-center justify-center rounded-field bg-muted text-ink"><BriefcaseBusiness size={18}/></span><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold text-ink">{job.title}</h3><p className="mt-1 text-sm text-ink-2">{job.clientCompany?.name??job.org.name}</p><p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">{job.location&&<span className="inline-flex items-center gap-1"><MapPin size={12}/>{job.location}</span>}<span>{job.workplaceType.toLowerCase().replace(/_/g,' ')}</span><span>{job.commitment.toLowerCase().replace(/_/g,' ')}</span></p></div><ArrowUpRight size={16} className="shrink-0 text-ink-3"/></Link>):<p className="py-6 text-sm text-ink-2">No published jobs are available right now.</p>}</div>
+            <Link href="/candidate/jobs" className="mt-3 inline-flex text-sm font-medium text-ink underline underline-offset-4">View all jobs</Link>
+          </section>
+          <aside className="space-y-4">
+            <section className="rounded-card border border-line bg-surface p-5"><div className="flex items-center justify-between"><h2 className="text-base font-semibold text-ink">Profile completion</h2><UserRound size={17} className="text-ink-3"/></div><p className="mt-3 text-2xl font-semibold tabular-nums text-ink">{profileCompletion}%</p><div role="progressbar" aria-label="Profile completion" aria-valuenow={profileCompletion} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-ink" style={{width:profileCompletion+'%'}}/></div><p className="mt-3 text-xs leading-5 text-ink-2">Based on eight profile and resume sections. This is not an ATS score.</p><Link href="/candidate/profile" className="mt-4 inline-flex rounded-full border border-line px-4 py-2 text-sm font-medium text-ink">View profile</Link></section>
+            <section className="rounded-card border border-line bg-surface p-5"><div className="flex items-center justify-between"><h2 className="text-base font-semibold text-ink">Resume workspace</h2><FileText size={17} className="text-ink-3"/></div><p className="mt-3 break-all text-sm font-medium text-ink">{primaryResume?.originalFilename??'No resume uploaded'}</p><p className="mt-2 text-xs leading-5 text-ink-2">{primaryResume?(primaryResume.parseJobs[0]?.safeErrorMessage??'Processing status: '+resumeStatus.toLowerCase().replace(/_/g,' ')):'Upload your resume to build your profile.'}</p><Link href="/candidate/resumes" className="mt-4 inline-flex rounded-full border border-line px-4 py-2 text-sm font-medium text-ink">Manage resumes</Link></section>
+          </aside>
+        </div>
         <section id="applications" className="mt-8">
           <div className="flex items-end justify-between gap-4">
             <div>
@@ -163,8 +140,8 @@ export default async function CandidateDashboardPage() {
             </div>
           ) : (
             <div className="mt-4 rounded-card border border-dashed border-line bg-surface px-6 py-8">
-              <h3 className="text-sm font-medium text-ink">No applications yet</h3>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-ink-2">Apply to a published job to start tracking your applications here. Previously connected applications remain available below.</p>
+              <h3 className="text-sm font-medium text-ink">No applications yet</h3><Link href="/candidate/jobs" className="mt-2 inline-block text-sm font-medium text-ink underline">Find your next opportunity</Link>
+              <p className="mt-2 max-w-xl text-sm leading-6 text-ink-2">Apply to a published job to start tracking your applications here. You can also connect previous applications.</p>
             </div>
           )}
           <CandidateClaimButton />
