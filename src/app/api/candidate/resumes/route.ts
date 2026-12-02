@@ -30,7 +30,9 @@ export async function POST(request:Request) {
  } catch(error) {
   const message=error instanceof Error?error.message:'';
   if(/unsupported|signature|declared file type|empty|10 MB/i.test(message)) return NextResponse.json({error:message},{status:400});
-  console.error('[candidate-resume] upload failed',{candidateAccountId:account.id,name:error instanceof Error?error.name:'Error'});
+  const code = /Production candidate storage|Candidate S3 storage|Production candidate S3/.test(message) ? 'storage_configuration' : error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code) ? error.code : 'storage_failed';
+  console.error('[candidate-resume] upload failed',{candidateAccountId:account.id,code});
+  if(code==='storage_configuration') return NextResponse.json({error:'Private resume storage is not configured on this server.'},{status:503});
   return NextResponse.json({error:'Unable to store this resume. Please try again.'},{status:500});
  }
 }
