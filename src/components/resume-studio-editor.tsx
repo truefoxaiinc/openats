@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 
 type Section = {title:string;content:string};
@@ -8,15 +8,74 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
   const [sections,setSections] = useState(()=>initial.map((s,id)=>({...s,id})));
   const [nextId,setNextId] = useState(initial.length);
   const [template,setTemplate] = useState('classic');
-  function update(id:number,key:keyof Section,value:string){setSections(rows=>rows.map(s=>s.id===id?{...s,[key]:value}:s));}
-  function move(index:number,delta:number){setSections(rows=>{const target=index+delta;if(target<0||target>=rows.length)return rows;const copy=[...rows];[copy[index],copy[target]]=[copy[target],copy[index]];return copy;});}
-  return <div>
-    <p role="status" className="mb-4 rounded-card border border-line bg-surface p-3 text-sm text-ink-2">Editing an unsaved draft. Changes stay on this page only and do not modify your original resume or profile. Saving and AI optimization are not available yet.</p>
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="font-semibold text-ink">Resume content</h2><button type="button" onClick={()=>{setSections(rows=>[...rows,{id:nextId,title:'',content:''}]);setNextId(n=>n+1);}} className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-2 text-sm text-ink"><Plus size={15}/> Add section</button></div>
-      {sections.map((s,index)=><div key={s.id} className="rounded-card border border-line bg-surface p-4"><div className="flex items-center gap-2"><input aria-label="Section title" value={s.title} onChange={e=>update(s.id,'title',e.target.value)} maxLength={100} className="min-w-0 flex-1 rounded-field border border-line bg-canvas px-3 py-2 text-sm font-medium text-ink"/><button type="button" aria-label="Move section up" disabled={index===0} onClick={()=>move(index,-1)} className="p-2 disabled:opacity-30"><ArrowUp size={16}/></button><button type="button" aria-label="Move section down" disabled={index===sections.length-1} onClick={()=>move(index,1)} className="p-2 disabled:opacity-30"><ArrowDown size={16}/></button><button type="button" aria-label="Remove section" onClick={()=>setSections(rows=>rows.filter(row=>row.id!==s.id))} className="p-2"><Trash2 size={16}/></button></div><textarea aria-label={s.title+' content'} value={s.content} onChange={e=>update(s.id,'content',e.target.value)} rows={Math.min(12,Math.max(3,s.content.split('\n').length+1))} className="mt-3 w-full rounded-field border border-line bg-canvas p-3 text-sm text-ink"/></div>)}
-      </section>
-      <section className="min-w-0 rounded-card border border-line bg-muted p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-ink">Live preview</h2><select aria-label="Resume template" value={template} onChange={e=>setTemplate(e.target.value)} className="rounded-field border border-line bg-surface p-2 text-sm text-ink"><option value="classic">Classic</option><option value="modern">Modern</option></select></div><div className={'mx-auto min-h-[600px] max-w-[794px] break-words bg-white p-6 text-black shadow-sm sm:p-9 '+(template==='classic'?'font-serif':'font-sans')}>{sections.filter(s=>s.content.trim()).map(s=><section key={s.id} className="mb-5"><h3 className="border-b border-neutral-300 pb-1 text-xs font-bold uppercase tracking-wide">{s.title}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-5">{s.content}</p></section>)}</div></section>
+  const [drafts,setDrafts] = useState<{id:string;revision:number;versions:{title:string}[]}[]>([]);
+  const [active,setActive] = useState<{id:string;revision:number}|null>(null);
+  const [history,setHistory] = useState<{revision:number;title:string;createdAt:string}[]>([]);
+  const [title,setTitle] = useState('Untitled resume');
+  const [busy,setBusy] = useState(false);
+  const [message,setMessage] = useState('');
+  const [dirty,setDirty] = useState(false);
+  async function api(url:string, options?:RequestInit) {
+    const response = await fetch(url,{...options,cache:'no-store'});
+    const data = response.status===204 ? null : await response.json();
+    if (!response.ok) throw new Error(data?.error || 'Unable to access resume drafts.');
+    return data;
+  }
+  async function refresh() {
+    const data = await api('/api/candidate/resume-studio');
+    setDrafts(data.drafts);
+  }
+  useEffect(()=>{void refresh().catch(()=>setMessage('Unable to load saved resumes.'));},[]);
+  function reset() {
+    setActive(null);setHistory([]);setTitle('Untitled resume');setTemplate('classic');
+    setSections(initial.map((s,id)=>({...s,id})));setNextId(initial.length);setDirty(false);
+  }
+  async function load(id:string,revision?:number) {
+    if(dirty && !window.confirm('Discard unsaved changes?')) return;
+    setBusy(true);setMessage('');
+    try {
+      const data=await api('/api/candidate/resume-studio/'+encodeURIComponent(id)+(revision?'?revision='+revision:''));
+      const rows:Section[]=data.version.sections;
+      setSections(rows.map((s,id)=>({...s,id})));setNextId(rows.length);
+      setTitle(data.version.title);setTemplate(data.version.template);
+      setActive({id:data.draft.id,revision:data.draft.revision});setHistory(data.draft.versions);
+      setDirty(Boolean(revision && revision!==data.draft.revision));
+      setMessage(revision && revision!==data.draft.revision?'Historical version loaded. Save to create a new version.':'Resume loaded.');
+    } catch(e){setMessage(e instanceof Error?e.message:'Unable to load resume.');} finally{setBusy(false);}
+  }
+  async function save() {
+    setBusy(true);setMessage('');
+    try {
+      const data=await api('/api/candidate/resume-studio'+(active?'/'+encodeURIComponent(active.id):''),{method:active?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,template,sections:sections.map(({title,content})=>({title,content})),revision:active?.revision})});
+      setActive(data.draft);setDirty(false);setMessage('Resume saved.');
+      const detail=await api('/api/candidate/resume-studio/'+encodeURIComponent(data.draft.id));
+      setHistory(detail.draft.versions);await refresh();
+    } catch(e){setMessage(e instanceof Error?e.message:'Unable to save resume.');} finally{setBusy(false);}
+  }
+  async function removeDraft() {
+    if(!active || !window.confirm('Delete this saved resume and all its versions?')) return;
+    setBusy(true);setMessage('');
+    try {await api('/api/candidate/resume-studio/'+encodeURIComponent(active.id),{method:'DELETE'});reset();await refresh();setMessage('Resume deleted.');}
+    catch(e){setMessage(e instanceof Error?e.message:'Unable to delete resume.');} finally{setBusy(false);}
+  }
+  function update(id:number,key:keyof Section,value:string){setDirty(true);setSections(rows=>rows.map(s=>s.id===id?{...s,[key]:value}:s));}
+  function move(index:number,delta:number){setDirty(true);setSections(rows=>{const target=index+delta;if(target<0||target>=rows.length)return rows;const copy=[...rows];[copy[index],copy[target]]=[copy[target],copy[index]];return copy;});}
+  return <fieldset disabled={busy} className="min-w-0">
+    <div className="mb-4 space-y-3 rounded-card border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <select aria-label="Saved resumes" value={active?.id??''} onChange={e=>{if(e.target.value)void load(e.target.value);else if(!dirty||window.confirm('Discard unsaved changes?'))reset();}} className="rounded-field border border-line bg-canvas p-2 text-sm text-ink"><option value="">New resume</option>{drafts.map(d=><option key={d.id} value={d.id}>{d.versions[0]?.title??'Resume'}</option>)}</select>
+        <input aria-label="Resume name" maxLength={100} value={title} onChange={e=>{setTitle(e.target.value);setDirty(true);}} className="rounded-field border border-line bg-canvas p-2 text-sm text-ink"/>
+        <button type="button" onClick={()=>void save()} className="rounded-field border border-line bg-canvas px-4 py-2 text-sm font-medium text-ink">Save resume</button>
+        {active&&<button type="button" onClick={()=>void removeDraft()} className="rounded-field border border-line px-3 py-2 text-sm text-ink">Delete resume</button>}
+        {active&&<select aria-label="Version history" value="" onChange={e=>{if(e.target.value)void load(active.id,Number(e.target.value));}} className="rounded-field border border-line bg-canvas p-2 text-sm text-ink"><option value="">Version history</option>{history.map(v=><option key={v.revision} value={v.revision}>Version {v.revision} — {new Date(v.createdAt).toLocaleDateString()}</option>)}</select>}
+      </div>
+      <p role="status" className="text-sm text-ink-2">{message || (dirty?'Unsaved changes':active?'Saved resume':'New draft')} · Original resume and profile are unchanged.</p>
     </div>
-  </div>;
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="font-semibold text-ink">Resume content</h2><button type="button" onClick={()=>{setDirty(true);setSections(rows=>[...rows,{id:nextId,title:'',content:''}]);setNextId(n=>n+1);}} className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-2 text-sm text-ink"><Plus size={15}/> Add section</button></div>
+      {sections.map((s,index)=><div key={s.id} className="rounded-card border border-line bg-surface p-4"><div className="flex items-center gap-2"><input aria-label="Section title" value={s.title} onChange={e=>update(s.id,'title',e.target.value)} maxLength={100} className="min-w-0 flex-1 rounded-field border border-line bg-canvas px-3 py-2 text-sm font-medium text-ink"/><button type="button" aria-label="Move section up" disabled={index===0} onClick={()=>move(index,-1)} className="p-2 disabled:opacity-30"><ArrowUp size={16}/></button><button type="button" aria-label="Move section down" disabled={index===sections.length-1} onClick={()=>move(index,1)} className="p-2 disabled:opacity-30"><ArrowDown size={16}/></button><button type="button" aria-label="Remove section" onClick={()=>{setDirty(true);setSections(rows=>rows.filter(row=>row.id!==s.id));}} className="p-2"><Trash2 size={16}/></button></div><textarea aria-label={s.title+' content'} value={s.content} onChange={e=>update(s.id,'content',e.target.value)} rows={Math.min(12,Math.max(3,s.content.split('\n').length+1))} className="mt-3 w-full rounded-field border border-line bg-canvas p-3 text-sm text-ink"/></div>)}
+      </section>
+      <section className="min-w-0 rounded-card border border-line bg-muted p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-ink">Live preview</h2><select aria-label="Resume template" value={template} onChange={e=>{setTemplate(e.target.value);setDirty(true);}} className="rounded-field border border-line bg-surface p-2 text-sm text-ink"><option value="classic">Classic</option><option value="modern">Modern</option></select></div><div className={'mx-auto min-h-[600px] max-w-[794px] break-words bg-white p-6 text-black shadow-sm sm:p-9 '+(template==='classic'?'font-serif':'font-sans')}>{sections.filter(s=>s.content.trim()).map(s=><section key={s.id} className="mb-5"><h3 className="border-b border-neutral-300 pb-1 text-xs font-bold uppercase tracking-wide">{s.title}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-5">{s.content}</p></section>)}</div></section>
+    </div>
+  </fieldset>;
 }
