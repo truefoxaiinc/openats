@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { db } from '@/lib/db';
 import { requireCandidateAccount } from '@/server/candidate-auth/guards';
 import { CandidateWorkspaceShell } from '@/components/candidate-workspace-shell';
@@ -24,5 +23,5 @@ export default async function ResumeStudioPage() {
     {title:'Certifications',content:(profile?.certifications??[]).map(c=>join([c.name,c.issuer,c.credentialId,c.credentialUrl,date(c.issuedAt),date(c.expiresAt)])).join('\n\n')},
     {title:'Languages',content:(profile?.languages??[]).map(l=>[l.name,l.proficiency].filter(Boolean).join(' — ')).join('\n')}
   ];
-  return <CandidateWorkspaceShell><div className="mx-auto max-w-7xl"><header className="mb-6"><p className="text-xs text-ink-3">Career workspace / Resume Studio</p><h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">Resume Studio</h1><p className="mt-2 text-sm text-ink-2">Build a resume draft from your saved profile.</p></header>{profile?<ResumeStudioEditor initial={initial}/>:<div className="rounded-card border border-line bg-surface p-6"><p className="text-sm text-ink-2">Upload a resume and complete your profile before creating a draft.</p><Link href="/candidate/resumes" className="mt-4 inline-block text-sm font-medium underline">My resumes</Link></div>}</div></CandidateWorkspaceShell>;
+  return <CandidateWorkspaceShell><div className="mx-auto max-w-7xl"><header className="mb-6"><p className="text-xs text-ink-3">Career workspace / Resume Studio</p><h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">Resume Studio</h1><p className="mt-2 text-sm text-ink-2">Build a resume draft from your saved profile.</p></header><ResumeStudioEditor initial={initial}/></div></CandidateWorkspaceShell>;
 }
