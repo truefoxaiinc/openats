@@ -33,8 +33,13 @@ export async function POST(request: Request, context: Context) {
   if (!retryable) {
     return NextResponse.json({ error: 'Resume is already queued or processing.' }, { status: 409 });
   }
-  if (job.attempts >= job.maxAttempts) {
-    return NextResponse.json({ error: 'Retry limit reached. Upload a new version to start a fresh extraction.' }, { status: 409 });
+  // Give an exhausted job one additional attempt per explicit retry, not a new automatic retry cycle.
+  const exhausted = job.attempts >= job.maxAttempts;
+  if (exhausted && job.status !== 'FAILED') {
+    return NextResponse.json({ error: 'Wait for the current scan to finish.' }, { status: 409 });
+  }
+  if (exhausted && job.lastAttemptAt && Date.now() - job.lastAttemptAt.getTime() < 60_000) {
+    return NextResponse.json({ error: 'Wait one minute after the last attempt before retrying.' }, { status: 429 });
   }
 
   const result = await db.candidateResumeParseJob.updateMany({
@@ -42,10 +47,14 @@ export async function POST(request: Request, context: Context) {
       id: job.id,
       status: job.status,
       errorCode: job.errorCode,
-      attempts: { lt: job.maxAttempts },
+      candidateAccountId: account.id,
+      candidateResumeId: id,
+      attempts: job.attempts,
+      maxAttempts: job.maxAttempts,
     },
     data: {
       status: 'QUEUED',
+      ...(exhausted ? { maxAttempts: job.attempts + 1 } : {}),
       availableAt: new Date(),
       completedAt: null,
       startedAt: null,
