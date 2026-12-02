@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getCandidateSession } from '@/server/candidate-auth/session';
 import { sameOriginRequest } from '@/server/candidate-auth/validation';
-import { isProfileSection, parseProfileEntry } from '@/lib/candidate-profile-fields';
+import { isProfileSection, parseProfileEntry, type ProfileSection } from '@/lib/candidate-profile-fields';
 const headers={'Cache-Control':'private, no-store'};
 const kinds={experience:'EXPERIENCE',education:'EDUCATION',skills:'SKILL',projects:'PROJECT',certifications:'CERTIFICATION',languages:'LANGUAGE'} as const;
 export async function POST(request:Request){
@@ -10,9 +10,11 @@ export async function POST(request:Request){
  const session=await getCandidateSession();
  if(!session)return NextResponse.json({error:'Sign in required.'},{status:401,headers});
  const accountId=session.candidateAccount.id;
- let body;try{body=await request.json();}catch{return NextResponse.json({error:'Invalid JSON.'},{status:400,headers});}
- if(!body||!isProfileSection(body.section)||!['create','update','delete','confirm'].includes(body.action))return NextResponse.json({error:'Invalid operation.'},{status:400,headers});
- const section=body.section;
+ let raw: unknown;try{raw=await request.json();}catch{return NextResponse.json({error:'Invalid JSON.'},{status:400,headers});}
+ if(!raw || typeof raw !== 'object' || Array.isArray(raw))return NextResponse.json({error:'Invalid operation.'},{status:400,headers});
+ const body=raw as Record<string,unknown>;
+ if(!isProfileSection(body.section)||!['create','update','delete','confirm'].includes(String(body.action)))return NextResponse.json({error:'Invalid operation.'},{status:400,headers});
+ const section: ProfileSection=body.section;
  const action=body.action;
  const id=body.id;
  if(action!=='create'&&(typeof id!=='string'||!id||id.length>100))return NextResponse.json({error:'Invalid entry.'},{status:400,headers});
@@ -22,7 +24,7 @@ export async function POST(request:Request){
  const result=await db.$transaction(async tx=>{
  const profile=action==='create'?await tx.candidateProfile.upsert({where:{candidateAccountId:accountId},create:{candidateAccountId:accountId},update:{}}):await tx.candidateProfile.findUnique({where:{candidateAccountId:accountId}});
  if(!profile)return false;
- const where={id,candidateProfileId:profile.id};
+ const where={id:id as string,candidateProfileId:profile.id};
  // Each delegate is selected exclusively from the validated section allowlist.
  const delegate=({experience:tx.candidateExperience,education:tx.candidateEducation,skills:tx.candidateSkill,projects:tx.candidateProject,certifications:tx.candidateCertification,languages:tx.candidateLanguage})[section] as unknown as {
  create(args:{data:Record<string,unknown>}):Promise<{id:string}>;
@@ -30,7 +32,7 @@ export async function POST(request:Request){
  deleteMany(args:{where:Record<string,unknown>}):Promise<{count:number}>;
  findFirst(args:{where:Record<string,unknown>;select:{id:true}}):Promise<{id:string}|null>;
  };
- let entityId:string=id;
+ let entityId:string=typeof id==='string'?id:'';
  if(action==='create'){entityId=(await delegate.create({data:{...data,candidateProfileId:profile.id}})).id;}
  else if(action==='update'){if(!(await delegate.updateMany({where,data:data!})).count)return false;}
  else if(action==='delete'){if(!(await delegate.deleteMany({where})).count)return false;}
