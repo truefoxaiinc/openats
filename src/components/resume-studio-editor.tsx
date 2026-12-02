@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { resumeTemplates, type ResumeTemplate } from '@/lib/resume-studio-templates';
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 
 type Section = {title:string;content:string};
 export function ResumeStudioEditor({initial}:{initial:Section[]}) {
   const [sections,setSections] = useState(()=>initial.map((s,id)=>({...s,id})));
   const [nextId,setNextId] = useState(initial.length);
-  const [template,setTemplate] = useState('classic');
+  const [template,setTemplate] = useState<ResumeTemplate>('classic');
   const [drafts,setDrafts] = useState<{id:string;revision:number;versions:{title:string}[]}[]>([]);
   const [active,setActive] = useState<{id:string;revision:number}|null>(null);
   const [history,setHistory] = useState<{revision:number;title:string;createdAt:string}[]>([]);
@@ -16,6 +17,20 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
   const [message,setMessage] = useState('');
   const [dirty,setDirty] = useState(false);
   const [suggestions,setSuggestions] = useState<{index:number;original:string;suggested:string;advice:string;sectionId:number}[]>([]);
+  const [pdfPreview,setPdfPreview] = useState('');
+  const [loadedRevision,setLoadedRevision] = useState<number|null>(null);
+  useEffect(()=>()=>{if(pdfPreview)URL.revokeObjectURL(pdfPreview);},[pdfPreview]);
+  async function exportResume(format:'pdf'|'docx',preview=false) {
+    if(!active||!loadedRevision||dirty)return;
+    setBusy(true);setMessage('');
+    try {
+      const response=await fetch('/api/candidate/resume-studio/'+encodeURIComponent(active.id)+'/export?revision='+loadedRevision+'&format='+format,{cache:'no-store'});
+      if(!response.ok)throw new Error((await response.json()).error||'Export failed.');
+      const url=URL.createObjectURL(await response.blob());
+      if(preview)setPdfPreview(url);
+      else {const a=document.createElement('a');a.href=url;a.download='resume-v'+loadedRevision+'.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+    }catch(e){setMessage(e instanceof Error?e.message:'Export failed.');}finally{setBusy(false);}
+  }
   const [consent,setConsent] = useState(false);
   async function optimize() {
     if(!active || dirty || !consent) return;
@@ -38,7 +53,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
   }
   useEffect(()=>{void refresh().catch(()=>setMessage('Unable to load saved resumes.'));},[]);
   function reset() {
-    setSuggestions([]);setConsent(false);setActive(null);setHistory([]);setTitle('Untitled resume');setTemplate('classic');
+    setPdfPreview('');setLoadedRevision(null);setSuggestions([]);setConsent(false);setActive(null);setHistory([]);setTitle('Untitled resume');setTemplate('classic');
     setSections(initial.map((s,id)=>({...s,id})));setNextId(initial.length);setDirty(false);
   }
   async function load(id:string,revision?:number) {
@@ -47,6 +62,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
     try {
       const data=await api('/api/candidate/resume-studio/'+encodeURIComponent(id)+(revision?'?revision='+revision:''));
       setSuggestions([]);setConsent(false);
+      setPdfPreview('');setLoadedRevision(data.version.revision);
       const rows:Section[]=data.version.sections;
       setSections(rows.map((s,id)=>({...s,id})));setNextId(rows.length);
       setTitle(data.version.title);setTemplate(data.version.template);
@@ -59,7 +75,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
     setBusy(true);setMessage('');
     try {
       const data=await api('/api/candidate/resume-studio'+(active?'/'+encodeURIComponent(active.id):''),{method:active?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,template,sections:sections.map(({title,content})=>({title,content})),revision:active?.revision})});
-      setSuggestions([]);setConsent(false);setActive(data.draft);setDirty(false);setMessage('Resume saved.');
+      setPdfPreview('');setLoadedRevision(data.draft.revision);setSuggestions([]);setConsent(false);setActive(data.draft);setDirty(false);setMessage('Resume saved.');
       const detail=await api('/api/candidate/resume-studio/'+encodeURIComponent(data.draft.id));
       setHistory(detail.draft.versions);await refresh();
     } catch(e){setMessage(e instanceof Error?e.message:'Unable to save resume.');} finally{setBusy(false);}
@@ -81,6 +97,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
         {active&&<button type="button" onClick={()=>void removeDraft()} className="rounded-field border border-line px-3 py-2 text-sm text-ink">Delete resume</button>}
         {active&&<select aria-label="Version history" value="" onChange={e=>{if(e.target.value)void load(active.id,Number(e.target.value));}} className="rounded-field border border-line bg-canvas p-2 text-sm text-ink"><option value="">Version history</option>{history.map(v=><option key={v.revision} value={v.revision}>Version {v.revision} — {new Date(v.createdAt).toLocaleDateString()}</option>)}</select>}
       </div>
+      <div className="flex flex-wrap gap-2">{(["pdf","docx"] as const).map(format=><button key={format} type="button" disabled={!active||dirty} onClick={()=>void exportResume(format)} className="rounded-field border border-line px-3 py-2 text-sm text-ink disabled:opacity-40">Download {format.toUpperCase()}</button>)}<button type="button" disabled={!active||dirty} onClick={()=>void exportResume("pdf",true)} className="rounded-field border border-line px-3 py-2 text-sm text-ink disabled:opacity-40">Preview saved A4 PDF</button></div>
       <p role="status" className="text-sm text-ink-2">{message || (dirty?'Unsaved changes':active?'Saved resume':'New draft')} · Original resume and profile are unchanged.</p>
     </div>
     <section className="mb-4 space-y-3 rounded-card border border-line bg-surface p-4">
@@ -100,11 +117,12 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
         </article>;
       })}
     </section>
+    {pdfPreview&&!dirty&&<section className="mb-4 rounded-card border border-line bg-surface p-3"><div className="flex justify-between"><h2 className="font-medium text-ink">Saved A4 PDF preview</h2><button type="button" onClick={()=>setPdfPreview('')} className="text-sm underline">Close</button></div><iframe title="Saved resume PDF" src={pdfPreview} className="mt-2 h-[75vh] w-full"/></section>}
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="font-semibold text-ink">Resume content</h2><button type="button" onClick={()=>{setDirty(true);setSections(rows=>[...rows,{id:nextId,title:'',content:''}]);setNextId(n=>n+1);}} className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-2 text-sm text-ink"><Plus size={15}/> Add section</button></div>
       {sections.map((s,index)=><div key={s.id} className="rounded-card border border-line bg-surface p-4"><div className="flex items-center gap-2"><input aria-label="Section title" value={s.title} onChange={e=>update(s.id,'title',e.target.value)} maxLength={100} className="min-w-0 flex-1 rounded-field border border-line bg-canvas px-3 py-2 text-sm font-medium text-ink"/><button type="button" aria-label="Move section up" disabled={index===0} onClick={()=>move(index,-1)} className="p-2 disabled:opacity-30"><ArrowUp size={16}/></button><button type="button" aria-label="Move section down" disabled={index===sections.length-1} onClick={()=>move(index,1)} className="p-2 disabled:opacity-30"><ArrowDown size={16}/></button><button type="button" aria-label="Remove section" onClick={()=>{setDirty(true);setSections(rows=>rows.filter(row=>row.id!==s.id));}} className="p-2"><Trash2 size={16}/></button></div><textarea aria-label={s.title+' content'} value={s.content} onChange={e=>update(s.id,'content',e.target.value)} rows={Math.min(12,Math.max(3,s.content.split('\n').length+1))} className="mt-3 w-full rounded-field border border-line bg-canvas p-3 text-sm text-ink"/></div>)}
       </section>
-      <section className="min-w-0 rounded-card border border-line bg-muted p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-ink">Live preview</h2><select aria-label="Resume template" value={template} onChange={e=>{setTemplate(e.target.value);setDirty(true);}} className="rounded-field border border-line bg-surface p-2 text-sm text-ink"><option value="classic">Classic</option><option value="modern">Modern</option></select></div><div className={'mx-auto min-h-[600px] max-w-[794px] break-words bg-white p-6 text-black shadow-sm sm:p-9 '+(template==='classic'?'font-serif':'font-sans')}>{sections.filter(s=>s.content.trim()).map(s=><section key={s.id} className="mb-5"><h3 className="border-b border-neutral-300 pb-1 text-xs font-bold uppercase tracking-wide">{s.title}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-5">{s.content}</p></section>)}</div></section>
+      <section className="min-w-0 rounded-card border border-line bg-muted p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-ink">Live preview</h2><select aria-label="Resume template" value={template} onChange={e=>{setTemplate(e.target.value as ResumeTemplate);setDirty(true);}} className="rounded-field border border-line bg-surface p-2 text-sm text-ink">{Object.entries(resumeTemplates).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></div><div className={'mx-auto min-h-[840px] max-w-[794px] break-words bg-white p-6 text-black shadow-sm sm:p-9 '+(template==='classic'||template==='executive'?'font-serif':'font-sans')} style={{fontFamily:resumeTemplates[template].font+', serif',padding:resumeTemplates[template].margin+'mm',fontSize:resumeTemplates[template].size+'pt'}}>{sections.filter(s=>s.content.trim()).map(s=><section key={s.id} className="mb-5"><h3 className="border-b border-neutral-300 pb-1 text-xs font-bold uppercase tracking-wide">{s.title}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-5">{s.content}</p></section>)}</div></section>
     </div>
   </fieldset>;
 }
