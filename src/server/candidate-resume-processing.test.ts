@@ -144,6 +144,13 @@ describe('candidate resume profile extraction', () => {
     } as never);
   });
 
+  it('preserves the underlying error when an exhausted queued job is finalized', async () => {
+    vi.mocked(db.candidateResumeParseJob.findMany).mockResolvedValue([{id:'parse-job-id',candidateAccountId:'candidate-account-id',candidateResumeId:'resume-id',attempts:3,maxAttempts:3,errorCode:'interrupted'}] as never);
+    await processCandidateResumeJobs(1,'candidate-account-id');
+    expect(db.candidateResumeParseJob.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({data:expect.objectContaining({status:'FAILED',errorCode:'interrupted'})}));
+    expect(openCandidateResume).not.toHaveBeenCalled();
+  });
+
   it('saves extracted profile links and structured career sections for review', async () => {
     const result = await processCandidateResumeJobs(1);
 
