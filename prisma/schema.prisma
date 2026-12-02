@@ -1391,6 +1391,7 @@ model CandidateAccount {
   applicationClaimTokens CandidateApplicationClaimToken[]
   contactLinks           CandidateContactLink[]
   resumes                CandidateResume[]
+  resumeDrafts           CandidateResumeDraft[]
   profile                CandidateProfile?
   applications            CandidateApplication[]
 
@@ -1746,4 +1747,27 @@ model CandidateApplication {
   @@unique([candidateAccountId, postingId])
   @@index([candidateAccountId, createdAt])
   @@index([postingId, createdAt])
+}
+
+model CandidateResumeDraft {
+  id String @id @default(uuid())
+  candidateAccountId String
+  candidateAccount CandidateAccount @relation(fields: [candidateAccountId], references: [id], onDelete: Cascade)
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  versions CandidateResumeDraftVersion[]
+  @@index([candidateAccountId, updatedAt])
+}
+
+model CandidateResumeDraftVersion {
+  id String @id @default(uuid())
+  draftId String
+  draft CandidateResumeDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  revision Int
+  title String
+  template String
+  sections Json
+  createdAt DateTime @default(now())
+  @@unique([draftId, revision])
 }
