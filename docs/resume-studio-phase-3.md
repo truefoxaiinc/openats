@@ -1,0 +1,7 @@
+# Resume Studio exports
+
+Four single-column templates share typography, margins and color settings. The draft HTML preview is approximate; the saved A4 PDF preview uses the actual generated PDF bytes. Save edits before exporting; historical versions can be exported directly. DOCX is editable OOXML with native pagination, not pixel-identical to PDF. No new database migration.
+
+PDF uses existing playwright-core with a locally installed Chromium. Docker installs Chromium and Noto font packages; on Windows install a compatible Chromium and set RESUME_CHROMIUM_PATH to its executable, or install the Playwright Chromium browser. Full node_modules are required (playwright-core is currently a dev dependency). No external rendering service. Browser requests are blocked and text is escaped. Chromium runs with Playwright default sandbox behavior (sandbox disabled by default); production isolation/non-root hardening remains necessary. One PDF render per process and 20 exports per account per hour using existing throttle. DOCX uses a minimal uncompressed ZIP/OOXML writer, not a third-party library.
+
+Unicode text is preserved; glyph coverage depends on installed fonts and DOCX viewer. Verify Malayalam, Devanagari, CJK, RTL and long multi-page resumes in actual Chromium and Word/LibreOffice before release. PDF browser compatibility, Alpine package availability, DOCX interoperability and visual parity have not been verified here. No ATS compatibility certification. No automatic job application attachment. No production deployment or migration execution.
