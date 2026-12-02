@@ -4,6 +4,10 @@
 FROM node:22-alpine AS base
 WORKDIR /app
 
+# Local PDF rendering and multilingual font fallback.
+RUN apk add --no-cache chromium font-noto font-noto-cjk font-noto-extra
+ENV RESUME_CHROMIUM_PATH=/usr/bin/chromium-browser
+
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
 RUN npm ci
