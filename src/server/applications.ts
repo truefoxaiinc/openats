@@ -25,7 +25,7 @@ export type ApplicationInput = {
   utm?: { source?: string; medium?: string; campaign?: string };
   /** Voluntary EEO self-ID — stored with NO candidate linkage (aggregate only). */
   eeo?: { gender?: string; race?: string; veteran?: string; disability?: string };
-  /** Verified candidate account for authenticated Candidate Portal submissions. */
+  /** Authenticated candidate account for authenticated Candidate Portal submissions. */
   candidateAccountId?: string;
   /** Candidate-owned resume selected for this application; recruiter copy is stored separately. */
   candidateResumeId?: string;
@@ -33,9 +33,8 @@ export type ApplicationInput = {
 
 /**
  * Public apply flow — no session. The applicant lands in the org's first
- * applicant-type stage (falling back to the earliest stage). Contacts are
- * deduped by email; re-applications open a new opportunity on the same
- * contact (Lever model). Throws EncryptedDocumentError for a resume that
+ * applicant-type stage (falling back to the earliest stage). Portal contacts are scoped to the authenticated account; public applications
+ * dedupe only against unlinked contacts. Throws EncryptedDocumentError for a resume that
  * needs a password to open.
  */
 export async function submitApplication(input: ApplicationInput) {
@@ -56,6 +55,10 @@ export async function submitApplication(input: ApplicationInput) {
   if (!stage) throw new Error('Organization has no pipeline stages');
 
   const email = input.email.toLowerCase().trim();
+  if (input.candidateAccountId) {
+    const account = await db.candidateAccount.findUnique({where:{id:input.candidateAccountId},select:{email:true}});
+    if (!account || account.email.toLowerCase().trim() !== email) throw new Error('Invalid candidate account');
+  }
   const links = input.linkedin?.trim() ? [input.linkedin.trim()] : [];
 
   // Read + store the resume before the transaction (slow I/O stays outside).
@@ -91,7 +94,14 @@ export async function submitApplication(input: ApplicationInput) {
       if (existing) throw new Error('Candidate has already applied to this posting');
     }
     let contact = await tx.contact.findFirst({
-      where: { orgId: org.id, emails: { has: email } },
+      where: {
+        orgId: org.id,
+        isAnonymized: false,
+        ...(input.candidateAccountId
+          ? { candidateLink: { is: { candidateAccountId: input.candidateAccountId } } }
+          : { emails: { has: email }, candidateLink: { is: null } }),
+      },
+      orderBy: { id: 'asc' },
     });
     if (!contact) {
       contact = await tx.contact.create({
@@ -138,9 +148,12 @@ export async function submitApplication(input: ApplicationInput) {
       data: { opportunityId: opportunity.id, toStageId: stage.id },
     });
     if (input.candidateAccountId) {
-      await tx.candidateContactLink.createMany({
-        data: [{ candidateAccountId: input.candidateAccountId, contactId: contact.id }],
-        skipDuplicates: true,
+      await tx.candidateContactLink.upsert({
+        where: { contactId: contact.id },
+        create: { candidateAccountId: input.candidateAccountId, contactId: contact.id },
+        update: {},
+      }).then(link => {
+        if (link.candidateAccountId !== input.candidateAccountId) throw new Error('Contact ownership conflict');
       });
       await tx.candidateApplication.create({
         data: {
