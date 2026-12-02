@@ -288,3 +288,26 @@ describe.skipIf(!hasDb)('applying while resume parsing is on', () => {
     expect(file.parseStatus).toBeNull();
   });
 });
+
+describe.skipIf(!hasDb)('account-scoped candidate applications', () => {
+  it('isolates an unverified portal applicant from an existing email-matched contact and public submissions', async () => {
+    const {org} = await createOrg();
+    const email = `candidate-${randomUUID()}@example.test`;
+    const account = await db.candidateAccount.create({data:{name:'Portal Applicant',email}});
+    const other = await db.candidateAccount.create({data:{name:'Other Applicant',email:`other-${randomUUID()}@example.test`}});
+    for (const slug of ['first','second']) await db.posting.create({data:{orgId:org.id,slug,title:slug,state:'PUBLISHED'}});
+    const base = {orgSlug:org.slug,postingSlug:'first',name:'Applicant',email};
+    const legacy = await submitApplication(base);
+    const direct = await submitApplication({...base,candidateAccountId:account.id});
+    expect(direct.contactId).not.toBe(legacy.contactId);
+    expect(await db.candidateContactLink.findUnique({where:{contactId:legacy.contactId}})).toBeNull();
+    expect(await db.candidateContactLink.findUnique({where:{contactId:direct.contactId}})).toMatchObject({candidateAccountId:account.id});
+    expect(await db.candidateApplication.findUnique({where:{opportunityId:direct.id}})).toMatchObject({candidateAccountId:account.id});
+    await expect(submitApplication({...base,candidateAccountId:account.id})).rejects.toThrow('already applied');
+    await expect(submitApplication({...base,candidateAccountId:other.id})).rejects.toThrow('Invalid candidate account');
+    const again = await submitApplication({...base,postingSlug:'second',candidateAccountId:account.id});
+    expect(again.contactId).toBe(direct.contactId);
+    const publicAgain = await submitApplication({...base,postingSlug:'second'});
+    expect(publicAgain.contactId).toBe(legacy.contactId);
+  });
+});
