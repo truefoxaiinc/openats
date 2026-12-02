@@ -1,0 +1,7 @@
+# Resume Studio AI optimization
+
+Uses existing RESUME_PARSER configuration and server-only credentials, with a separate bounded optimization request rather than the extraction-specific schema. Candidate must save a current owned revision and explicitly consent before sending eligible sections. Contact-like section titles are excluded; personal data may still appear elsewhere. OpenRouter requests deny data collection; other providers follow their configured policies.
+
+AI output is deliberately extractive: suggested content may reorder or remove existing complete lines only, with exact line membership and multiplicity validation. This prevents new textual claims but cannot guarantee that reordering preserves context or that advice is accurate. Candidate must review advice and edits. Accepting changes edits the unsaved draft; explicit Save appends a revision through the existing optimistic concurrency API. No AI output is automatically persisted.
+
+Account-only PostgreSQL throttle reuses CandidateAuthRateLimit (five requests per hour, existing blocking semantics). Parser off/zero limits disable optimization; nonzero parser daily quotas are not shared with this feature. No new migration. No automatic retry or provider fallback; provider incompatibility returns a safe error. Full semantic rewriting, job tailoring, global spending quota and provider-specific compatibility tests are follow-up work. Run typecheck, tests and real-provider staging checks before release.
