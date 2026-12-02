@@ -67,6 +67,21 @@ describe('candidate resume retry route', () => {
     expect(processCandidateResumeJobs).toHaveBeenCalledWith(1, 'candidate-id');
   });
 
+  it('allows one extra attempt on an exhausted owned job', async () => {
+    vi.mocked(db.candidateResumeParseJob.findFirst).mockResolvedValue({id:'job-id',status:'FAILED',errorCode:'retry_limit_reached',attempts:3,maxAttempts:3,lastAttemptAt:new Date(Date.now()-120000)} as never);
+    expect((await POST(request,context)).status).toBe(200);
+    expect(db.candidateResumeParseJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where:expect.objectContaining({candidateAccountId:'candidate-id',candidateResumeId:'resume-id',attempts:3,maxAttempts:3,status:'FAILED'}),
+      data:expect.objectContaining({maxAttempts:4,status:'QUEUED'}),
+    }));
+  });
+
+  it('rejects retry for a resume not owned by the session', async () => {
+    vi.mocked(db.candidateResume.findFirst).mockResolvedValue(null);
+    expect((await POST(request,context)).status).toBe(404);
+    expect(db.candidateResumeParseJob.updateMany).not.toHaveBeenCalled();
+  });
+
   it('rejects a job that is queued without a previous error', async () => {
     vi.mocked(db.candidateResumeParseJob.findFirst).mockResolvedValue({
       id: 'job-id',
