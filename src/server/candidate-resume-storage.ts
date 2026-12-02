@@ -34,7 +34,9 @@ function driver(): 'local' | 's3' {
     return 's3';
   }
   if (configured && configured !== 'local') throw new Error('CANDIDATE_STORAGE_DRIVER must be local or s3.');
-  if (process.env.NODE_ENV === 'production') throw new Error('Production candidate resumes require explicit private S3 storage configuration.');
+  if (process.env.NODE_ENV === 'production' && (configured !== 'local' || process.env.CANDIDATE_STORAGE_ALLOW_LOCAL_PRODUCTION !== 'true' || !process.env.CANDIDATE_STORAGE_LOCAL_ROOT || !path.isAbsolute(process.env.CANDIDATE_STORAGE_LOCAL_ROOT) || process.env.VERCEL === '1')) {
+    throw new Error('Production candidate storage requires private S3 or explicitly enabled persistent local storage.');
+  }
   return 'local';
 }
 let s3Client: { key: string; client: AwsClient } | undefined;
