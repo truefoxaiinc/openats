@@ -38,7 +38,7 @@ export async function requestPortalLink(orgSlug: string, email: string, baseUrl:
   if (!org) return;
   const normalized = email.toLowerCase().trim();
   const contact = await db.contact.findFirst({
-    where: { orgId: org.id, emails: { has: normalized }, isAnonymized: false },
+    where: { orgId: org.id, emails: { has: normalized }, isAnonymized: false, OR: [{candidateLink:{is:null}},{candidateLink:{is:{candidateAccount:{emailVerifiedAt:{not:null},email:normalized}}}}] },
   });
   if (!contact) return;
 
@@ -58,7 +58,7 @@ export async function getPortalData(token: string) {
   if (!payload) return null;
 
   const contact = await db.contact.findFirst({
-    where: { id: payload.contactId, orgId: payload.orgId, isAnonymized: false },
+    where: { id: payload.contactId, orgId: payload.orgId, isAnonymized: false, OR: [{candidateLink:{is:null}},{candidateLink:{is:{candidateAccount:{emailVerifiedAt:{not:null}}}}}] },
     include: {
       org: true,
       opportunities: {
@@ -100,7 +100,7 @@ export async function setNetworkConsent(token: string, granted: boolean) {
 
   return db.$transaction(async (tx) => {
     const contact = await tx.contact.findFirst({
-      where: { id: payload.contactId, orgId: payload.orgId },
+      where: { id: payload.contactId, orgId: payload.orgId, isAnonymized:false, OR: [{candidateLink:{is:null}},{candidateLink:{is:{candidateAccount:{emailVerifiedAt:{not:null}}}}}] },
     });
     if (!contact) throw new Error('Not found');
 

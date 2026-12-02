@@ -19,8 +19,6 @@ export async function POST(request: Request, context: Context) {
   }
 
   const account = await requireCandidateAccount();
-  // Existing recruiter contacts are deduplicated by email; require proof of ownership before linking.
-  if (!account.emailVerifiedAt) return NextResponse.json({ error: 'Verify your email before applying to jobs. Use Resend verification on the sign-in page.' }, { status: 403 });
   const { org: orgSlug, posting: postingSlug } = await context.params;
 
   let body: Record<string, unknown>;
