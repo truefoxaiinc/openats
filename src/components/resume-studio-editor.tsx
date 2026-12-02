@@ -33,7 +33,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
   }
   const [consent,setConsent] = useState(false);
   async function optimize() {
-    if(!active || dirty || !consent) return;
+    if(!active || dirty || !consent || loadedRevision!==active.revision) return;
     setBusy(true);setMessage('');setSuggestions([]);
     try {
       const data=await api('/api/candidate/resume-studio/'+encodeURIComponent(active.id)+'/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:active.revision,consent:true})});
@@ -67,7 +67,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
       setSections(rows.map((s,id)=>({...s,id})));setNextId(rows.length);
       setTitle(data.version.title);setTemplate(data.version.template);
       setActive({id:data.draft.id,revision:data.draft.revision});setHistory(data.draft.versions);
-      setDirty(Boolean(revision && revision!==data.draft.revision));
+      setDirty(false);
       setMessage(revision && revision!==data.draft.revision?'Historical version loaded. Save to create a new version.':'Resume loaded.');
     } catch(e){setMessage(e instanceof Error?e.message:'Unable to load resume.');} finally{setBusy(false);}
   }
@@ -104,7 +104,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
       <h2 className="font-semibold text-ink">AI resume analysis</h2>
       <p className="text-sm text-ink-2">Save your latest resume before analysis. AI can reorganize existing lines and suggest improvements; verify every change. Contact sections are excluded by title, but other sections may contain personal information.</p>
       <label className="flex items-start gap-2 text-sm text-ink-2"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I agree to send eligible saved resume sections to the configured AI provider for this analysis.</label>
-      <button type="button" disabled={!active||dirty||!consent||busy} onClick={()=>void optimize()} className="rounded-field border border-line px-4 py-2 text-sm font-medium text-ink disabled:opacity-40">{busy?'Working…':'Analyze saved resume'}</button>
+      <button type="button" disabled={!active||dirty||!consent||busy||loadedRevision!==active.revision} onClick={()=>void optimize()} className="rounded-field border border-line px-4 py-2 text-sm font-medium text-ink disabled:opacity-40">{busy?'Working…':'Analyze saved resume'}</button>
       {suggestions.map(s=>{
         const row=sections.find(row=>row.id===s.sectionId);
         const stale=!row||row.content!==s.original;
@@ -122,7 +122,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
       <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="font-semibold text-ink">Resume content</h2><button type="button" onClick={()=>{setDirty(true);setSections(rows=>[...rows,{id:nextId,title:'',content:''}]);setNextId(n=>n+1);}} className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-2 text-sm text-ink"><Plus size={15}/> Add section</button></div>
       {sections.map((s,index)=><div key={s.id} className="rounded-card border border-line bg-surface p-4"><div className="flex items-center gap-2"><input aria-label="Section title" value={s.title} onChange={e=>update(s.id,'title',e.target.value)} maxLength={100} className="min-w-0 flex-1 rounded-field border border-line bg-canvas px-3 py-2 text-sm font-medium text-ink"/><button type="button" aria-label="Move section up" disabled={index===0} onClick={()=>move(index,-1)} className="p-2 disabled:opacity-30"><ArrowUp size={16}/></button><button type="button" aria-label="Move section down" disabled={index===sections.length-1} onClick={()=>move(index,1)} className="p-2 disabled:opacity-30"><ArrowDown size={16}/></button><button type="button" aria-label="Remove section" onClick={()=>{setDirty(true);setSections(rows=>rows.filter(row=>row.id!==s.id));}} className="p-2"><Trash2 size={16}/></button></div><textarea aria-label={s.title+' content'} value={s.content} onChange={e=>update(s.id,'content',e.target.value)} rows={Math.min(12,Math.max(3,s.content.split('\n').length+1))} className="mt-3 w-full rounded-field border border-line bg-canvas p-3 text-sm text-ink"/></div>)}
       </section>
-      <section className="min-w-0 rounded-card border border-line bg-muted p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-ink">Live preview</h2><select aria-label="Resume template" value={template} onChange={e=>{setTemplate(e.target.value as ResumeTemplate);setDirty(true);}} className="rounded-field border border-line bg-surface p-2 text-sm text-ink">{Object.entries(resumeTemplates).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></div><div className={'mx-auto min-h-[840px] max-w-[794px] break-words bg-white p-6 text-black shadow-sm sm:p-9 '+(template==='classic'||template==='executive'?'font-serif':'font-sans')} style={{fontFamily:resumeTemplates[template].font+', serif',padding:resumeTemplates[template].margin+'mm',fontSize:resumeTemplates[template].size+'pt'}}>{sections.filter(s=>s.content.trim()).map(s=><section key={s.id} className="mb-5"><h3 className="border-b border-neutral-300 pb-1 text-xs font-bold uppercase tracking-wide">{s.title}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-5">{s.content}</p></section>)}</div></section>
+      <section className="min-w-0 rounded-card border border-line bg-muted p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-ink">Draft preview</h2><select aria-label="Resume template" value={template} onChange={e=>{setTemplate(e.target.value as ResumeTemplate);setDirty(true);}} className="rounded-field border border-line bg-surface p-2 text-sm text-ink">{Object.entries(resumeTemplates).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></div><div className={'mx-auto min-h-[1123px] max-w-[794px] break-words bg-white p-6 text-black shadow-sm sm:p-9 '+(template==='classic'||template==='executive'?'font-serif':'font-sans')} style={{fontFamily:resumeTemplates[template].font+', serif',padding:resumeTemplates[template].margin+'mm',fontSize:resumeTemplates[template].size+'pt'}}>{sections.filter(s=>s.content.trim()).map(s=><section key={s.id} className="mb-5"><h3 style={{color:"#"+resumeTemplates[template].color,fontSize:resumeTemplates[template].heading+"pt"}} className="border-b border-neutral-300 pb-1 font-bold">{s.title}</h3><p className="mt-2 whitespace-pre-wrap leading-relaxed">{s.content}</p></section>)}</div></section>
     </div>
   </fieldset>;
 }
