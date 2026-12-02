@@ -20,7 +20,8 @@ export async function renderResumePdf(draft:ExportResume) {
   const page=await browser.newPage({javaScriptEnabled:false});
   await page.route('**/*',route=>route.abort());
   await page.setContent(resumeHtml(draft),{waitUntil:'load',timeout:10000});
-  return await page.pdf({format:'A4',preferCSSPageSize:true,printBackground:true,timeout:15000});
+  page.setDefaultTimeout(15000);
+  return await page.pdf({format:'A4',preferCSSPageSize:true,printBackground:true});
  } finally {try {await browser?.close();} finally {rendering=false;}}
 }
 // Minimal uncompressed ZIP for OOXML; all names are fixed ASCII paths.
