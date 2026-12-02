@@ -379,7 +379,7 @@ export function CandidateResumeManager({
                 >
                   Download
                 </a>
-                {job && ['FAILED', 'QUEUED'].includes(job.status) && job.errorCode && job.attempts < job.maxAttempts ? (
+                {job && (job.status === 'FAILED' || (job.status === 'QUEUED' && job.errorCode && job.attempts < job.maxAttempts)) ? (
                   <button
                     disabled={busy}
                     onClick={() => void retry(resume.id)}
