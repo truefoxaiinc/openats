@@ -54,6 +54,22 @@ describe('candidate resume private storage foundation', () => {
     }));
   });
 
+  it('requires explicit production local opt-in and rejects Vercel local storage', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('CANDIDATE_STORAGE_ALLOW_LOCAL_PRODUCTION', 'false');
+    const key = 'candidate-resumes/candidate_a/123e4567-e89b-12d3-a456-426614174000';
+    const target = path.join(root, key);
+    await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+    await writeFile(target, 'private resume', { mode: 0o600 });
+    vi.mocked(db.candidateResume.findFirst).mockResolvedValue({id:'resume_a',candidateAccountId:'candidate_a',storageKey:key,originalFilename:'resume.pdf',mimeType:'application/pdf',sizeBytes:14} as never);
+    await expect(storage.openCandidateResume('candidate_a','resume_a')).rejects.toThrow(/Production candidate storage/);
+    vi.stubEnv('CANDIDATE_STORAGE_ALLOW_LOCAL_PRODUCTION', 'true');
+    vi.stubEnv('VERCEL', '');
+    expect(await new Response((await storage.openCandidateResume('candidate_a','resume_a')).body).text()).toBe('private resume');
+    vi.stubEnv('VERCEL', '1');
+    await expect(storage.openCandidateResume('candidate_a','resume_a')).rejects.toThrow(/Production candidate storage/);
+  });
+
   it('streams local private bytes only after candidate-scoped lookup', async () => {
     const key = 'candidate-resumes/candidate_a/123e4567-e89b-12d3-a456-426614174000';
     const target = path.join(root, key);
