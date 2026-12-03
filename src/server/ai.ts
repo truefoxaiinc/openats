@@ -191,10 +191,7 @@ export async function evaluateOpportunity(ctx: SessionContext, opportunityId: st
     include: {
       contact: true,
       posting: true,
-      stage: true,
-      feedback: { orderBy: { createdAt: 'asc' } },
-      stageTransitions: { orderBy: { occurredAt: 'asc' }, include: { toStage: true } },
-      transcripts: { orderBy: { createdAt: 'asc' } },
+
     },
   });
   if (!opportunity) throw new Error('Opportunity not found');
@@ -229,6 +226,7 @@ export async function evaluateOpportunity(ctx: SessionContext, opportunityId: st
     },
   });
 
+  if (!provided.evaluation || typeof provided.evaluation !== 'object' || typeof provided.model !== 'string') throw new AiUnavailableError('invalid_evaluation');
   const result = clampResult(provided.evaluation);
   const scored = groundedCriterionResults(criteria, result.criteria, [resumeText, applicationNote]);
   const matchScore = scored.some(c => c.score !== null) ? computeMatchScore(scored) : null;
