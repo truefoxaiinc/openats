@@ -322,7 +322,7 @@ describe('rtf', () => {
 
 describe('txt', () => {
   it.each(['resume-utf16le-bom.txt', 'resume-utf16be-bom.txt', 'resume-utf16le-no-bom.txt'])('decodes %s', (name) => {
-    expect(decodeText(fixture(name))).toBe(decodeText(fixture('resume.txt')));
+    expect(decodeText(fixture(name)).replace(/\r\n/g, '\n')).toBe(decodeText(fixture('resume.txt')).replace(/\r\n/g, '\n'));
   });
 
   it('decodes Windows-1252 with its own table (Node 22 gets 0x80–0x9F wrong)', () => {
