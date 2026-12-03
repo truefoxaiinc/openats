@@ -13,7 +13,7 @@ export async function POST(request:Request){
  let raw: unknown;try{raw=await request.json();}catch{return NextResponse.json({error:'Invalid JSON.'},{status:400,headers});}
  if(!raw || typeof raw !== 'object' || Array.isArray(raw))return NextResponse.json({error:'Invalid operation.'},{status:400,headers});
  const body=raw as Record<string,unknown>;
- if(!isProfileSection(body.section)||!['create','update','delete','confirm'].includes(String(body.action)))return NextResponse.json({error:'Invalid operation.'},{status:400,headers});
+ if(!isProfileSection(body.section)||typeof body.action!=='string'||!['create','update','delete','confirm'].includes(body.action))return NextResponse.json({error:'Invalid operation.'},{status:400,headers});
  const section: ProfileSection=body.section;
  const action=body.action;
  const id=body.id;
