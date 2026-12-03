@@ -109,6 +109,7 @@ export async function moveStage(
       include: { stage: true, contact: true, posting: true },
     });
     if (!opportunity) throw new Error('Opportunity not found');
+    if (await tx.candidateApplication.findFirst({where:{opportunityId,withdrawnAt:{not:null}},select:{id:true}})) throw new Error('Application withdrawn');
     const toStage = await tx.stage.findFirst({ where: { id: toStageId, orgId: ctx.orgId } });
     if (!toStage) throw new Error('Stage not found');
     if (opportunity.stageId === toStage.id) return { updated: opportunity, toStage: null as { name: string; type: StageType } | null };
@@ -154,7 +155,7 @@ export async function moveStage(
       },
     });
     return { updated, toStage: { name: toStage.name, type: toStage.type } };
-  });
+  }, { isolationLevel: 'Serializable' });
   if (invalidate) invalidatePipelineCounts(ctx.orgId);
 
   if (result.toStage) {
@@ -175,6 +176,7 @@ export async function archiveOpportunity(
       include: { contact: true },
     });
     if (!opportunity) throw new Error('Opportunity not found');
+    if (await tx.candidateApplication.findFirst({where:{opportunityId,withdrawnAt:{not:null}},select:{id:true}})) throw new Error('Application withdrawn');
     const reason = await tx.archiveReason.findFirst({
       where: { id: archiveReasonId, orgId: ctx.orgId },
     });
@@ -193,7 +195,7 @@ export async function archiveOpportunity(
       payload: { contactName: opportunity.contact.name, reason: reason.name },
     });
     return { updated, countsAsRejection: reason.countsAsRejection };
-  });
+  }, { isolationLevel: 'Serializable' });
   if (invalidate) invalidatePipelineCounts(ctx.orgId);
 
   // Automated rejection email, delayed so a mistaken archive can be undone
@@ -231,6 +233,7 @@ export async function unarchiveOpportunity(ctx: SessionContext, opportunityId: s
       include: { contact: true },
     });
     if (!opportunity) throw new Error('Opportunity not found');
+    if (await tx.candidateApplication.findFirst({where:{opportunityId,withdrawnAt:{not:null}},select:{id:true}})) throw new Error('Application withdrawn');
 
     const updated = await tx.opportunity.update({
       where: { id: opportunity.id },
@@ -245,7 +248,7 @@ export async function unarchiveOpportunity(ctx: SessionContext, opportunityId: s
       payload: { contactName: opportunity.contact.name },
     });
     return updated;
-  });
+  }, { isolationLevel: 'Serializable' });
   invalidatePipelineCounts(ctx.orgId);
   return updated;
 }
