@@ -19,6 +19,7 @@ export async function POST(request: Request, {params}: {params:Promise<{id:strin
       const changed=await tx.opportunity.updateMany({where:{id:o.id,orgId:o.orgId,status:'ACTIVE'},data:{status:'ARCHIVED',archivedAt:now,archiveReasonId:null}});
       if(changed.count!==1) throw new Error('Conflict');
       await tx.candidateApplication.update({where:{id:app.id},data:{withdrawnAt:now}});
+      await tx.schedulingLink.deleteMany({where:{orgId:o.orgId,opportunityId:o.id,usedAt:null}});
       await tx.interview.updateMany({where:{orgId:o.orgId,opportunityId:o.id,state:'SCHEDULED'},data:{state:'CANCELED'}});
       await tx.event.create({data:{orgId:o.orgId,actorType:'system',verb:'opportunity.candidate_withdrawn',subjectType:'opportunity',subjectId:o.id,payload:{}}});
       return o.orgId;
