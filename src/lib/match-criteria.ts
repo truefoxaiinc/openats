@@ -88,3 +88,25 @@ export function scoreTone(score: number | null): Tone {
 export function orderResults<T extends { must: boolean }>(results: T[]): T[] {
   return [...results.filter((r) => r.must), ...results.filter((r) => !r.must)];
 }
+
+/** Validate literal excerpts against exactly the material supplied to the provider.
+ * A quotation establishes provenance, not that the model's interpretation is correct.
+ */
+export function groundedCriterionResults(criteria: MatchCriterion[], answers: unknown, sources: string[]): CriterionResult[] {
+  const normalize = (s: string) => s.normalize('NFKC').replace(/\s+/g, ' ').trim();
+  const material = sources.map(normalize);
+  const rows = Array.isArray(answers) ? answers : [];
+  return criteria.map(c => {
+    const matches = rows.filter(a => a && typeof a === 'object' && a.id === c.id);
+    const a = matches.length === 1 ? matches[0] : null;
+    const evidence = typeof a?.evidence === 'string' ? normalize(a.evidence) : '';
+    const valid = evidence.length >= 12 && evidence.length <= 400 && material.some(s => s.includes(evidence));
+    const score = valid && typeof a.score === 'number' && a.score >= 0 && a.score <= 100 ? snapScore(a.score) : null;
+    return {...c, score, evidence: score === null ? '' : evidence};
+  });
+}
+
+/** Coverage is separate from the conservative weighted evidence score. */
+export function evidenceCoverage(results: CriterionResult[]): number {
+  return results.length ? Math.round(100 * results.filter(r => r.score !== null).length / results.length) : 0;
+}

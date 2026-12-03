@@ -6,13 +6,11 @@ import {
   cleanCriteria,
   computeMatchScore,
   MAX_CRITERIA,
-  snapScore,
-  type CriterionResult,
+  groundedCriterionResults,
   type MatchCriterion,
 } from '@/lib/match-criteria';
 import { storeDraftedCriteria } from '@/server/match-criteria';
 import { EMPTY_FACTS, readInsights, type TranscriptInsights } from '@/lib/interview-insights';
-import { readHighlights } from '@/lib/highlights';
 
 export { aiConfigured, type EvaluationResult };
 
@@ -62,22 +60,6 @@ function clampResult(raw: EvaluationResult): EvaluationResult {
     criteria: Array.isArray(raw.criteria) ? raw.criteria : [],
     highlights: Array.isArray(raw.highlights) ? raw.highlights : [],
   };
-}
-
-/** The model's per-criterion answers against the role's list: every criterion once, by id. */
-function scoreCriteria(criteria: MatchCriterion[], answers: EvaluationResult['criteria']): CriterionResult[] {
-  const byId = new Map(
-    answers
-      .filter((a) => a && typeof a === 'object' && typeof a.id === 'string')
-      .map((a) => [a.id.replace(/^\[|\]$/g, ''), a] as const),
-  );
-  return criteria.map((c) => {
-    const a = byId.get(c.id);
-    const evidence = typeof a?.evidence === 'string' ? a.evidence.trim().slice(0, 400) : '';
-    // No evidence means the material doesn't say; that's unknown, not a zero.
-    const score = a && evidence ? snapScore(a.score) : null;
-    return { ...c, score, evidence };
-  });
 }
 
 // ---------- AI corpus search (transcripts + resumes + notes) ----------
@@ -205,18 +187,17 @@ export async function evaluateOpportunity(ctx: SessionContext, opportunityId: st
   if (!aiConfigured()) throw new AiUnavailableError('not_configured');
 
   const opportunity = await db.opportunity.findFirst({
-    where: { id: opportunityId, orgId: ctx.orgId },
+    where: { id: opportunityId, orgId: ctx.orgId, contact: { orgId: ctx.orgId, isAnonymized: false } },
     include: {
       contact: true,
       posting: true,
-      stage: true,
-      feedback: { orderBy: { createdAt: 'asc' } },
-      stageTransitions: { orderBy: { occurredAt: 'asc' }, include: { toStage: true } },
-      transcripts: { orderBy: { createdAt: 'asc' } },
+
     },
   });
   if (!opportunity) throw new Error('Opportunity not found');
   const { contact, posting } = opportunity;
+  if (posting && posting.orgId !== ctx.orgId) throw new Error('Opportunity not found');
+  if (process.env.NODE_ENV === 'production' && process.env.AI_PROVIDER?.trim() === 'mock') throw new AiUnavailableError('mock_disabled');
 
   const coverNote =
     opportunity.customFields && typeof opportunity.customFields === 'object'
@@ -226,25 +207,29 @@ export async function evaluateOpportunity(ctx: SessionContext, opportunityId: st
   // evaluation drafts it from the posting when the role has none.
   const criteria = posting ? await ensurePostingCriteria(ctx, posting.id) : [];
 
+  const redact = (s: string) => s.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email removed]').replace(/https?:\/\/[^\s]+/gi, '[link removed]');
+  const resumeText = redact(contact.resumeText?.slice(0, 30_000) ?? '');
+  const applicationNote = redact(coverNote.slice(0, 5_000));
   const provided = await runAiTask('evaluate', {
     role: posting ? { title: posting.title, location: posting.location, content: bounded(posting.content, 20_000) } : null,
     criteria: criteria.map(({ id, label, must }) => ({ id, label, must })),
     candidate: {
-      name: contact.name,
-      headline: contact.headline,
-      location: contact.location,
-      links: contact.links.slice(0, 10),
-      stage: opportunity.stage.name,
-      applicationNote: coverNote ? coverNote.slice(0, 5_000) : null,
-      resumeText: contact.resumeText ? contact.resumeText.slice(0, 30_000) : null,
-      scorecards: opportunity.feedback.map((f) => ({ rating: f.overallRating, summary: f.summary.slice(0, 2_000) })),
-      transcripts: opportunity.transcripts.slice(-8).map((t) => ({ title: t.title, content: t.content.slice(0, 15_000) })),
+      name: 'Candidate',
+      headline: null,
+      location: null,
+      links: [],
+      stage: 'Screening',
+      applicationNote: applicationNote || null,
+      resumeText: resumeText || null,
+      scorecards: [],
+      transcripts: [],
     },
   });
 
+  if (!provided.evaluation || typeof provided.evaluation !== 'object' || typeof provided.model !== 'string') throw new AiUnavailableError('invalid_evaluation');
   const result = clampResult(provided.evaluation);
-  const scored = scoreCriteria(criteria, result.criteria);
-  const matchScore = computeMatchScore(scored);
+  const scored = groundedCriterionResults(criteria, result.criteria, [resumeText, applicationNote]);
+  const matchScore = scored.some(c => c.score !== null) ? computeMatchScore(scored) : null;
 
   return db.$transaction(async (tx) => {
     const evaluation = await tx.aiEvaluation.create({
@@ -253,13 +238,13 @@ export async function evaluateOpportunity(ctx: SessionContext, opportunityId: st
         opportunityId: opportunity.id,
         model: provided.model,
         recommendation: result.recommendation,
-        summary: result.summary,
-        strengths: result.strengths,
-        concerns: result.concerns,
-        questions: result.questions,
+        summary: 'Advisory screening based on available resume and application evidence. Missing evidence is not proof of missing qualifications.',
+        strengths: scored.filter(c => c.score !== null && c.score >= 75).map(c => c.label),
+        concerns: scored.filter(c => c.score === null).map(c => `Evidence not established: ${c.label}`),
+        questions: scored.filter(c => c.score === null || c.score < 75).slice(0, 4).map(c => `Can you describe your experience relevant to ${c.label}, with a specific example?`),
         criteria: scored.length ? scored : undefined,
         matchScore,
-        highlights: readHighlights(result.highlights),
+        highlights: [],
       },
     });
     await emitEvent(tx, {
