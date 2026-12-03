@@ -5,7 +5,7 @@ import { resumeTemplates, type ResumeTemplate } from '@/lib/resume-studio-templa
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 
 type Section = {title:string;content:string};
-export function ResumeStudioEditor({initial}:{initial:Section[]}) {
+export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];targetJob?:{id:string;title:string}}) {
   const [sections,setSections] = useState(()=>initial.map((s,id)=>({...s,id})));
   const [nextId,setNextId] = useState(initial.length);
   const [template,setTemplate] = useState<ResumeTemplate>('classic');
@@ -36,7 +36,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
     if(!active || dirty || !consent || loadedRevision!==active.revision) return;
     setBusy(true);setMessage('');setSuggestions([]);
     try {
-      const data=await api('/api/candidate/resume-studio/'+encodeURIComponent(active.id)+'/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:active.revision,consent:true})});
+      const data=await api('/api/candidate/resume-studio/'+encodeURIComponent(active.id)+'/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:active.revision,consent:true,jobId:targetJob?.id})});
       setSuggestions(data.suggestions.map((s:{index:number;original:string;suggested:string;advice:string})=>({...s,sectionId:sections[s.index]?.id})).filter((s:{sectionId:number;original:string})=>sections.some(row=>row.id===s.sectionId&&row.content===s.original)));
       setMessage(data.suggestions.length?'Review AI suggestions before saving.':'No improvements suggested.');
     } catch(e){setMessage(e instanceof Error?e.message:'AI optimization failed.');} finally{setBusy(false);setConsent(false);}
@@ -102,7 +102,7 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
       <p role="status" className="text-sm text-ink-2">{message || (dirty?'Unsaved changes':active?'Saved resume':'New draft')} · Original resume and profile are unchanged.</p>
     </div>
     <section className="mb-4 space-y-3 rounded-card border border-line bg-surface p-4">
-      <h2 className="font-semibold text-ink">AI resume analysis</h2>
+      <h2 className="font-semibold text-ink">AI resume analysis</h2>{targetJob&&<p className="text-sm text-ink-2">Target role: {targetJob.title}. Analysis includes the public job description.</p>}
       <p className="text-sm text-ink-2">Save your latest resume before analysis. AI can reorganize existing lines and suggest improvements; verify every change. Contact sections are excluded by title, but other sections may contain personal information.</p>
       <label className="flex items-start gap-2 text-sm text-ink-2"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I agree to send eligible saved resume sections to the configured AI provider for this analysis.</label>
       <button type="button" disabled={!active||dirty||!consent||busy||loadedRevision!==active.revision} onClick={()=>void optimize()} className="rounded-field border border-line px-4 py-2 text-sm font-medium text-ink disabled:opacity-40">{busy?'Working…':'Analyze saved resume'}</button>
