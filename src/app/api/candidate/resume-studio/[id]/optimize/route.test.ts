@@ -1,5 +1,5 @@
 import { beforeEach,describe,it,expect,vi } from 'vitest';
-vi.mock('@/lib/db',()=>({db:{candidateResumeDraftVersion:{findFirst:vi.fn()}}}));
+vi.mock('@/lib/db',()=>({db:{candidateResumeDraftVersion:{findFirst:vi.fn()},posting:{findFirst:vi.fn()}}}));
 vi.mock('@/server/candidate-auth/session',()=>({getCandidateSession:vi.fn()}));
 vi.mock('@/server/candidate-auth/validation',()=>({sameOriginRequest:vi.fn()}));
 vi.mock('@/server/candidate-auth/rate-limit',()=>({allowCandidateAuthAttempt:vi.fn()}));
@@ -20,6 +20,14 @@ describe('studio optimization authorization',()=>{
   expect((await POST(req(),context)).status).toBe(404);
   expect(db.candidateResumeDraftVersion.findFirst).toHaveBeenCalledWith({where:{draftId:'draft',revision:1,draft:{candidateAccountId:'owner',revision:1}}});
   expect(optimizeStudioSections).not.toHaveBeenCalled();
+ });
+ it('rejects unavailable job targets before AI calls',async()=>{
+ vi.mocked(db.candidateResumeDraftVersion.findFirst).mockResolvedValue({title:'Resume',template:'classic',sections:[],revision:1} as never);
+ vi.mocked(db.posting.findFirst).mockResolvedValue(null);
+ const request=new Request('http://localhost/optimize',{method:'POST',body:JSON.stringify({revision:1,consent:true,jobId:'closed'})});
+ expect((await POST(request,context)).status).toBe(404);
+ expect(db.posting.findFirst).toHaveBeenCalledWith({where:{id:'closed',state:'PUBLISHED',org:{slug:{not:{startsWith:'sample-'}}}},select:{title:true,content:true}});
+ expect(optimizeStudioSections).not.toHaveBeenCalled();
  });
  it('rejects cross-origin requests',async()=>{vi.mocked(sameOriginRequest).mockResolvedValue(false);expect((await POST(req(),context)).status).toBe(403);expect(optimizeStudioSections).not.toHaveBeenCalled();});
 });
