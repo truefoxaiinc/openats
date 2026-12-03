@@ -34,6 +34,7 @@ export default async function CandidateJobsPage({
   const postings = await db.posting.findMany({
     where: {
       state: 'PUBLISHED',
+      org: { slug: { not: { startsWith: 'sample-' } } },
       ...(q ? {
         OR: [
           { title: { contains: q, mode: 'insensitive' } },
@@ -114,9 +115,9 @@ export default async function CandidateJobsPage({
           <Link href={`/candidate/jobs?${new URLSearchParams({q,location,workplace,commitment})}`} className={`pb-3 ${!matched ? "border-b-2 border-ink font-medium text-ink" : "text-ink-2"}`}>Recent jobs</Link>
           <Link href={`/candidate/jobs?${new URLSearchParams({q,location,workplace,commitment,sort:"matched"})}`} className={`pb-3 ${matched ? "border-b-2 border-ink font-medium text-ink" : "text-ink-2"}`}>Skill matches</Link>
         </nav>
-        {matched && <p className="mt-3 text-xs text-ink-3">{skills.length ? "Ranked by profile skills mentioned in the latest 100 matching postings. This is keyword overlap, not an AI suitability score." : "Add skills to your profile to see relevant matches."}</p>}
+        {matched && <p className="mt-3 text-xs text-ink-3">{skills.length ? "Ranked by explicit required-skill coverage, then keyword overlap, among the latest 100 matching postings. Not a hiring prediction." : "Add skills to your profile to see relevant matches."}</p>}
         <section aria-label="Published jobs" className="mt-6 space-y-3">
-          {postings.length ? ranked.map(({posting, hits, description}) => {
+          {postings.length ? ranked.map(({posting, match, description}) => {
             const pay = salary(posting.salaryMin, posting.salaryMax, posting.salaryCurrency);
             const company = posting.clientCompany?.name ?? posting.org.name;
             const href = `/candidate/jobs/${encodeURIComponent(posting.org.slug)}/${encodeURIComponent(posting.slug)}`;
@@ -135,7 +136,7 @@ export default async function CandidateJobsPage({
                     </div>
                     <p className="mt-3 text-sm font-medium text-ink">{pay ?? "Salary not disclosed"}</p>
                     {excerpt && <p className="mt-3 line-clamp-2 break-words text-sm leading-6 text-ink-2">{excerpt}</p>}
-                    {matched && skills.length > 0 && <p className="mt-3 text-sm text-ink-2">{hits.length ? `${hits.length} matching ${hits.length===1?"skill":"skills"}: ${hits.join(", ")}` : "No profile skills found in the posting text."}</p>}
+                    {matched && skills.length > 0 && <p className="mt-3 text-sm text-ink-2">{match.score!==null?`${match.score}% required-skill coverage · `:""}{match.hits.length?`Profile skills mentioned: ${match.hits.join(", ")}`:"No profile skills found in the posting text."}{match.missing.length>0&&match.score!==null&&<span className="block">Not listed in your profile: {match.missing.join(", ")}</span>}</p>}
                     <p className="mt-3 text-xs text-ink-3">Published {posting.createdAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</p>
                   </div></div>
                   <Link href={href} className="inline-flex h-9 shrink-0 items-center justify-center rounded-full border border-line px-4 text-sm font-medium text-ink transition-colors hover:bg-muted">View job <ArrowUpRight size={14} className="ml-1"/></Link>
