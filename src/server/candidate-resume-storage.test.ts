@@ -81,7 +81,8 @@ describe('candidate resume private storage foundation', () => {
     } as never);
     const opened = await storage.openCandidateResume('candidate_a', 'resume_a');
     expect(await new Response(opened.body).text()).toBe('private resume');
-    expect((await stat(target)).mode & 0o777).toBe(0o600);
+    // Windows stat does not expose POSIX permission bits; ownership checks still run.
+    if (process.platform !== 'win32') expect((await stat(target)).mode & 0o777).toBe(0o600);
     expect(db.candidateResume.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'resume_a', candidateAccountId: 'candidate_a', status: 'STORED' },
     }));

@@ -91,7 +91,8 @@ export function ResumeStudioEditor({initial}:{initial:Section[]}) {
   return <fieldset disabled={busy} className="min-w-0">
     <div className="mb-4 space-y-3 rounded-card border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-3">
-        <select aria-label="Saved resumes" value={active?.id??''} onChange={e=>{if(e.target.value)void load(e.target.value);else if(!dirty||window.confirm('Discard unsaved changes?'))reset();}} className="rounded-field border border-line bg-canvas p-2 text-sm text-ink"><option value="">New resume</option>{drafts.map(d=><option key={d.id} value={d.id}>{d.versions[0]?.title??'Resume'}</option>)}</select>
+        <select aria-label="Saved resumes" value={active?.id??''} onChange={e=>{if(e.target.value)void load(e.target.value);else if(!dirty||window.confirm('Discard unsaved changes?'))reset();}} className="rounded-field border border-line bg-canvas p-2 text-sm text-ink"><option value="">New resume from profile</option>{drafts.map(d=><option key={d.id} value={d.id}>{d.versions[0]?.title??'Resume'}</option>)}</select>
+        <button type="button" onClick={()=>{if(!dirty||window.confirm('Discard unsaved changes?')){reset();setMessage('New draft from profile snapshot. Saved resumes are unchanged.');}}} className="rounded-field border border-line px-3 py-2 text-sm text-ink">New from profile</button>
         <input aria-label="Resume name" maxLength={100} value={title} onChange={e=>{setTitle(e.target.value);setDirty(true);}} className="rounded-field border border-line bg-canvas p-2 text-sm text-ink"/>
         <button type="button" onClick={()=>void save()} className="rounded-field border border-line bg-canvas px-4 py-2 text-sm font-medium text-ink">Save resume</button>
         {active&&<button type="button" onClick={()=>void removeDraft()} className="rounded-field border border-line px-3 py-2 text-sm text-ink">Delete resume</button>}

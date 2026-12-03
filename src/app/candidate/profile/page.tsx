@@ -29,7 +29,7 @@ export default async function CandidateProfilePage() {
           <p className="mt-2 text-sm text-ink-2">Review and update information extracted from your resume.</p></div><Link href="/candidate/resumes" className="rounded-full border border-line px-4 py-2 text-sm font-medium text-ink">Manage resumes</Link>
         </header>
         <section className="rounded-card border border-line bg-surface p-6"><div className="flex items-start gap-4"><span className="flex size-14 shrink-0 items-center justify-center rounded-full bg-muted text-ink"><UserRound size={26}/></span><div className="min-w-0"><h2 className="break-words text-xl font-semibold text-ink">{account.name}</h2><p className="mt-1 break-words text-sm text-ink-2">{profile?.headline || "Add your professional headline"}</p>{(profile?.city || profile?.location || profile?.country)&&<p className="mt-2 flex items-center gap-1 text-xs text-ink-3"><MapPin size={14}/>{[profile.city,profile.country].filter(Boolean).join(", ") || profile.location}</p>}</div></div></section>
-        <div className="mt-5"><CandidateProfileForm initialProfile={profile ? {
+        <div className="mt-5"><CandidateProfileForm key={profile?.updatedAt.toISOString()??'empty'} pendingFields={profile?.fieldReviews.filter(r=>r.entityType==='PROFILE'&&r.entityId===profile.id).map(r=>r.fieldKey)??[]} initialProfile={profile ? {
           headline: profile.headline ?? '', summary: profile.summary ?? '', location: profile.location ?? '',
           city: profile.city ?? '', country: profile.country ?? '', address: profile.address ?? '',
           linkedinUrl: profile.linkedinUrl ?? '', githubUrl: profile.githubUrl ?? '',
