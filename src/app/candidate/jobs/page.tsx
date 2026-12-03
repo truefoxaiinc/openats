@@ -1,3 +1,4 @@
+import { candidateJobMatch, compareCandidateMatches, publicJobDescription } from '@/lib/candidate-job-match';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { db } from '@/lib/db';
@@ -58,21 +59,8 @@ export default async function CandidateJobsPage({
     },
   });
 
-  const ranked = postings.map(posting => {
-    const description = posting.content && typeof posting.content === 'object' && 'description' in posting.content && typeof posting.content.description === 'string' ? posting.content.description : '';
-    const words = (posting.title + ' ' + description.replace(/<[^>]*>/g, ' ')).toLowerCase();
-    const hits = skills.filter(skill => {
-      const index = words.indexOf(skill);
-      let start = index;
-      while (start >= 0) {
-        if (!/[a-z0-9]/.test(words[start - 1] ?? '') && !/[a-z0-9]/.test(words[start + skill.length] ?? '')) return true;
-        start = words.indexOf(skill, start + 1);
-      }
-      return false;
-    });
-    return { posting, hits, description };
-  });
-  if (matched) ranked.sort((a,b) => b.hits.length - a.hits.length);
+  const ranked = postings.map(posting => ({posting,description:publicJobDescription(posting.content),match:candidateJobMatch(skills,posting)}));
+  if(matched)ranked.sort((a,b)=>compareCandidateMatches(a.match,b.match));
   const workplaceLabel = (value: string) => ({ REMOTE: 'Remote', HYBRID: 'Hybrid', ONSITE: 'On-site' })[value] ?? value;
   const commitmentLabel = (value: string) => ({ FULL_TIME: 'Full-time', PART_TIME: 'Part-time', CONTRACT: 'Contract', INTERNSHIP: 'Internship' })[value] ?? value;
   const salary = (min: number | null, max: number | null, currency: string | null) => {
