@@ -27,6 +27,7 @@ export type PipelineFilter = {
    */
   postingIds?: string[] | null;
   q?: string;
+  source?: 'portal' | 'other';
 };
 
 /** The pipeline's URL params, already whitelisted to strings. */
@@ -37,6 +38,7 @@ export type PipelineParams = {
   q?: string;
   status?: string;
   sort?: string;
+  source?: string;
 };
 
 /**
@@ -60,6 +62,7 @@ export function pipelineFilterFor(
     stageId: input.stage || undefined,
     postingIds,
     q: input.q?.trim() || undefined,
+    source: input.source === 'portal' || input.source === 'other' ? input.source : undefined,
   };
 }
 
@@ -88,7 +91,7 @@ const searchText = (f: PipelineFilter) => f.q?.trim() ?? '';
 function searchJoins(f: PipelineFilter): Prisma.Sql {
   if (!searchText(f)) return Prisma.empty;
   return Prisma.sql`
-    JOIN "Contact" c ON c.id = o."contactId"
+    JOIN "Contact" c ON c.id = o."contactId" AND c."orgId" = o."orgId"
     LEFT JOIN "Posting" po ON po.id = o."postingId"
     LEFT JOIN "ClientCompany" cc ON cc.id = po."clientCompanyId"`;
 }
@@ -116,6 +119,10 @@ export function pipelineFilterSql(
   }
   if (stage && f.stageId) parts.push(Prisma.sql`o."stageId" = ${f.stageId}`);
   if (f.postingIds) parts.push(Prisma.sql`o."postingId" = ANY(${f.postingIds}::text[])`);
+  if (f.source) {
+    const portal = Prisma.sql`EXISTS (SELECT 1 FROM "CandidateApplication" ca WHERE ca."opportunityId" = o.id AND ca."postingId" = o."postingId")`;
+    parts.push(f.source === 'portal' ? portal : Prisma.sql`NOT (${portal})`);
+  }
   const q = searchText(f);
   if (q) {
     const p = likePattern(q);
@@ -199,7 +206,7 @@ export function timePageSql(f: PipelineFilter, after: TimeCursor | null, limit: 
     SELECT ${ROW_COLUMNS}, to_char(p."stageChangedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS t
     FROM picked p
     JOIN "Opportunity" o ON o.id = p.id
-    JOIN "Contact" c ON c.id = o."contactId"
+    JOIN "Contact" c ON c.id = o."contactId" AND c."orgId" = o."orgId"
     ORDER BY p."stageChangedAt", p.id
     LIMIT ${intSql(limit + 1)}`;
 }
@@ -281,13 +288,13 @@ export function namePageSql(
         LIMIT ${intSql(limit + 1)}
       ) t
       JOIN "Opportunity" o ON o.id = t.id
-      JOIN "Contact" c ON c.id = o."contactId"
+      JOIN "Contact" c ON c.id = o."contactId" AND c."orgId" = o."orgId"
     )
     UNION ALL
     (
       SELECT ${ROW_COLUMNS}
       FROM "Opportunity" o
-      JOIN "Contact" c ON c.id = o."contactId" AND c."orgId" = ${f.orgId}
+      JOIN "Contact" c ON c.id = o."contactId" AND c."orgId" = o."orgId" AND c."orgId" = ${f.orgId}
       ${
         searchText(f)
           ? Prisma.sql`LEFT JOIN "Posting" po ON po.id = o."postingId"
@@ -376,7 +383,7 @@ export function countsSql(f: PipelineFilter, cap = COUNT_CAP): Prisma.Sql {
 /** Whether anything is in scope at all, ignoring search and the stage tab ("Pipeline is empty"). */
 export async function pipelineHasAny(f: PipelineFilter): Promise<boolean> {
   if (f.postingIds && f.postingIds.length === 0) return false;
-  const scope = { ...f, q: undefined, stageId: undefined };
+  const scope = { ...f, q: undefined, stageId: undefined, source: undefined };
   const [row] = await db.$queryRaw<{ any: boolean }[]>`
     SELECT EXISTS (SELECT 1 FROM "Opportunity" o WHERE ${pipelineFilterSql(scope, VIEW_STATUSES[f.view])}) AS any`;
   return Boolean(row?.any);
