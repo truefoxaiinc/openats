@@ -1,3 +1,4 @@
+import { candidateJobMatch, compareCandidateMatches } from '@/lib/candidate-job-match';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { BriefcaseBusiness, FileText, UserRound, ArrowUpRight, MapPin } from 'lucide-react';
@@ -64,16 +65,17 @@ export default async function CandidateDashboardPage() {
     }),
     db.candidateProfile.findUnique({
       where: { candidateAccountId: account.id },
-      select: { headline: true, summary: true, location: true, city: true, skills: { select: { id: true } }, experience: { select: { id: true } }, education: { select: { id: true } }, projects: { select: { id: true } } },
+      select: { headline: true, summary: true, location: true, city: true, skills: { select: { id: true, name: true } }, experience: { select: { id: true } }, education: { select: { id: true } }, projects: { select: { id: true } } },
     }),
     db.candidateResume.findMany({
       where: { candidateAccountId: account.id, status: 'STORED' },
       orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
       select: { id: true, originalFilename: true, isPrimary: true, parseJobs: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, safeErrorMessage: true } } },
     }),
-    db.posting.count({ where: { state: 'PUBLISHED' } }),
-    db.posting.findMany({ where: { state: 'PUBLISHED' }, orderBy: { createdAt: 'desc' }, take: 5, select: { id: true, slug: true, title: true, location: true, workplaceType: true, commitment: true, org: { select: { name: true, slug: true } }, clientCompany: { select: { name: true } } } }),
+    db.posting.count({ where: { state: 'PUBLISHED', org: { slug: { not: { startsWith: 'sample-' } } } } }),
+    db.posting.findMany({ where: { state: 'PUBLISHED', org: { slug: { not: { startsWith: 'sample-' } } } }, orderBy: { createdAt: 'desc' }, take: 100, select: { content: true, id: true, slug: true, title: true, location: true, workplaceType: true, commitment: true, org: { select: { name: true, slug: true } }, clientCompany: { select: { name: true } } } }),
   ]);
+  const recommendations=recentJobs.map(job=>({...job,match:candidateJobMatch(profile?.skills.map(s=>s.name)??[],job)})).sort((a,b)=>compareCandidateMatches(a.match,b.match)).slice(0,5);
   const directOpportunityIds = new Set(candidateApplications.map((application) => application.opportunityId));
   const directHistory = candidateApplications.map((application) => ({
     id: application.id,
@@ -109,8 +111,8 @@ export default async function CandidateDashboardPage() {
         </section>
         <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
           <section className="min-w-0 rounded-card border border-line bg-surface p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold text-ink">Discover opportunities</h2><p className="mt-1 text-xs text-ink-3">Recently published jobs</p></div><Link href="/candidate/jobs?sort=matched" className="text-sm font-medium text-ink underline underline-offset-4">Skill matches</Link></div>
-            <div className="mt-4 divide-y divide-line">{recentJobs.length?recentJobs.map(job=><Link key={job.id} href={'/candidate/jobs/'+encodeURIComponent(job.org.slug)+'/'+encodeURIComponent(job.slug)} className="flex items-start gap-3 py-4 hover:text-ink"><span className="flex size-10 shrink-0 items-center justify-center rounded-field bg-muted text-ink"><BriefcaseBusiness size={18}/></span><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold text-ink">{job.title}</h3><p className="mt-1 text-sm text-ink-2">{job.clientCompany?.name??job.org.name}</p><p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">{job.location&&<span className="inline-flex items-center gap-1"><MapPin size={12}/>{job.location}</span>}<span>{job.workplaceType.toLowerCase().replace(/_/g,' ')}</span><span>{job.commitment.toLowerCase().replace(/_/g,' ')}</span></p></div><ArrowUpRight size={16} className="shrink-0 text-ink-3"/></Link>):<p className="py-6 text-sm text-ink-2">No published jobs are available right now.</p>}</div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold text-ink">Discover opportunities</h2><p className="mt-1 text-xs text-ink-3">Profile-based recommendations · latest 100 published jobs</p></div><Link href="/candidate/jobs?sort=matched" className="text-sm font-medium text-ink underline underline-offset-4">Skill matches</Link></div>
+            <div className="mt-4 divide-y divide-line">{recommendations.length?recommendations.map(job=><Link key={job.id} href={'/candidate/jobs/'+encodeURIComponent(job.org.slug)+'/'+encodeURIComponent(job.slug)} className="flex items-start gap-3 py-4 hover:text-ink"><span className="flex size-10 shrink-0 items-center justify-center rounded-field bg-muted text-ink"><BriefcaseBusiness size={18}/></span><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold text-ink">{job.title}</h3><p className="mt-1 text-sm text-ink-2">{job.clientCompany?.name??job.org.name}</p><p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">{job.location&&<span className="inline-flex items-center gap-1"><MapPin size={12}/>{job.location}</span>}<span>{job.workplaceType.toLowerCase().replace(/_/g,' ')}</span><span>{job.commitment.toLowerCase().replace(/_/g,' ')}</span></p></div><ArrowUpRight size={16} className="shrink-0 text-ink-3"/></Link>):<p className="py-6 text-sm text-ink-2">No published jobs are available right now.</p>}</div>
             <Link href="/candidate/jobs" className="mt-3 inline-flex text-sm font-medium text-ink underline underline-offset-4">View all jobs</Link>
           </section>
           <aside className="space-y-4">
