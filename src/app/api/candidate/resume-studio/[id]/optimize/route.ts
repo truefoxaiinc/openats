@@ -1,3 +1,4 @@
+import { publicJobDescription } from '@/lib/candidate-job-match';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getCandidateSession } from '@/server/candidate-auth/session';
@@ -19,6 +20,10 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   if(!version) return reply({error:'Current saved resume not found.'},404);
   const draft=parseResumeDraft(version);
   if(!draft) return reply({error:'Invalid saved resume.'},400);
+  if(body.jobId!==undefined&&(typeof body.jobId!=='string'||!body.jobId||body.jobId.length>100))return reply({error:'Invalid target job.'},400);
+  const job=body.jobId?await db.posting.findFirst({where:{id:body.jobId,state:'PUBLISHED',org:{slug:{not:{startsWith:'sample-'}}}},select:{title:true,content:true}}):null;
+  if(body.jobId&&!job)return reply({error:'Published target job not found.'},404);
+  const targetJob=job?{title:job.title,description:publicJobDescription(job.content)}:undefined;
   const cfg=resumeParserConfig();
   if(cfg.state!=='on'||cfg.dailyLimit===0||cfg.globalDailyLimit===0) return reply({error:'AI optimization is unavailable.'},503);
   if(cfg.thirdParty&&!cfg.baseUrl.startsWith('https://')) return reply({error:'AI provider requires HTTPS.'},503);
@@ -28,9 +33,9 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   const indexed=draft.sections.map((section,index)=>({section,index})).filter(({section})=>section.content.trim()&&!/contact|personal|address|phone|email/i.test(section.title));
   if(!indexed.length) return reply({error:'No eligible resume sections.'},400);
   const sections=indexed.map(x=>x.section);
-  if(Buffer.byteLength(JSON.stringify(sections),'utf8')>cfg.maxChars) return reply({error:'Resume exceeds the configured AI input limit.'},413);
+  if(Buffer.byteLength(JSON.stringify(targetJob?{sections,targetJob}:sections),'utf8')>cfg.maxChars) return reply({error:'Resume exceeds the configured AI input limit.'},413);
   try {
-    const suggestions=await optimizeStudioSections(cfg,sections);
+    const suggestions=await (targetJob?optimizeStudioSections(cfg,sections,fetch,targetJob):optimizeStudioSections(cfg,sections));
     return reply({revision:version.revision,suggestions:suggestions.map(s=>({...s,index:indexed[s.index].index}))});
   } catch {
     return reply({error:'AI optimization could not produce safe suggestions. Your resume is unchanged.'},502);
