@@ -109,6 +109,7 @@ export async function moveStage(
       include: { stage: true, contact: true, posting: true },
     });
     if (!opportunity) throw new Error('Opportunity not found');
+    if (await tx.candidateApplication.findFirst({where:{opportunityId,withdrawnAt:{not:null}},select:{id:true}})) throw new Error('Application withdrawn');
     const toStage = await tx.stage.findFirst({ where: { id: toStageId, orgId: ctx.orgId } });
     if (!toStage) throw new Error('Stage not found');
     if (opportunity.stageId === toStage.id) return { updated: opportunity, toStage: null as { name: string; type: StageType } | null };
@@ -175,6 +176,7 @@ export async function archiveOpportunity(
       include: { contact: true },
     });
     if (!opportunity) throw new Error('Opportunity not found');
+    if (await tx.candidateApplication.findFirst({where:{opportunityId,withdrawnAt:{not:null}},select:{id:true}})) throw new Error('Application withdrawn');
     const reason = await tx.archiveReason.findFirst({
       where: { id: archiveReasonId, orgId: ctx.orgId },
     });
@@ -231,6 +233,7 @@ export async function unarchiveOpportunity(ctx: SessionContext, opportunityId: s
       include: { contact: true },
     });
     if (!opportunity) throw new Error('Opportunity not found');
+    if (await tx.candidateApplication.findFirst({where:{opportunityId,withdrawnAt:{not:null}},select:{id:true}})) throw new Error('Application withdrawn');
 
     const updated = await tx.opportunity.update({
       where: { id: opportunity.id },
