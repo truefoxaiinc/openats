@@ -155,7 +155,7 @@ export async function moveStage(
       },
     });
     return { updated, toStage: { name: toStage.name, type: toStage.type } };
-  });
+  }, { isolationLevel: 'Serializable' });
   if (invalidate) invalidatePipelineCounts(ctx.orgId);
 
   if (result.toStage) {
@@ -195,7 +195,7 @@ export async function archiveOpportunity(
       payload: { contactName: opportunity.contact.name, reason: reason.name },
     });
     return { updated, countsAsRejection: reason.countsAsRejection };
-  });
+  }, { isolationLevel: 'Serializable' });
   if (invalidate) invalidatePipelineCounts(ctx.orgId);
 
   // Automated rejection email, delayed so a mistaken archive can be undone
@@ -248,7 +248,7 @@ export async function unarchiveOpportunity(ctx: SessionContext, opportunityId: s
       payload: { contactName: opportunity.contact.name },
     });
     return updated;
-  });
+  }, { isolationLevel: 'Serializable' });
   invalidatePipelineCounts(ctx.orgId);
   return updated;
 }
