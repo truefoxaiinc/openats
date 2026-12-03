@@ -30,6 +30,8 @@ jobs:
       # Wiped and migrated from scratch by tests/global-setup.ts.
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/source_test
       NEXT_TELEMETRY_DISABLED: 1
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -37,6 +39,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Dependency audit (report only)
+        run: npm audit --audit-level=high
+        continue-on-error: true
       - run: npm run typecheck
       - run: npm test
       - name: Build
