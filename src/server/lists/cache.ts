@@ -59,7 +59,7 @@ export const getListMeta = cache(
  */
 export function cachedPipelineCounts(f: PipelineFilter): Promise<StageCounts> {
   const q = f.q?.trim().toLowerCase() ?? '';
-  const scope = { view: f.view, postingIds: f.postingIds ?? null, q };
+  const scope = { view: f.view, postingIds: f.postingIds ?? null, source: f.source, q };
   return unstable_cache(
     () => pipelineCounts({ orgId: f.orgId, view: f.view, postingIds: f.postingIds ?? null, q: q || undefined }),
     ['pipeline-counts', f.orgId, JSON.stringify(scope)],

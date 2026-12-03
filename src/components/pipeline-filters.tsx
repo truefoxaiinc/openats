@@ -20,6 +20,7 @@ export function PipelineFilters({
 
   return (
     <>
+      <Dropdown label="Application source" value={nav.input.source ?? ''} allLabel="All sources" options={[{value:'portal',label:'Candidate portal'},{value:'other',label:'Other sources'}]} onSelect={value=>nav.go({source:value})}/>
       {clients.length > 0 ? (
         <Dropdown
           label="Client"

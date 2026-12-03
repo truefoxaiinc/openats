@@ -154,7 +154,7 @@ export async function loadPipelinePage(input: PipelineInput) {
     cachedPipelineCounts(f),
     pipelinePage(f, sort, { after }),
     // "Pipeline is empty" means nothing in scope — not "no search results".
-    !archived && f.q ? pipelineHasAny(f) : Promise.resolve(null),
+    !archived && (f.q || f.source) ? pipelineHasAny(f) : Promise.resolve(null),
   ]);
 
   return {
@@ -163,6 +163,7 @@ export async function loadPipelinePage(input: PipelineInput) {
     q,
     sort: input.sort === 'name' ? 'name' : '',
     stageFilter: input.stage ?? '',
+    sourceFilter: f.source ?? '',
     postingFilter: input.posting ?? '',
     clientFilter: input.client ?? '',
     /** The cursor this page was rendered after ('' for the first page). */

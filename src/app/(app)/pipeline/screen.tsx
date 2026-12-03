@@ -10,6 +10,7 @@ import { btnPrimary } from '@/components/form-controls';
 
 export function PipelineScreen({ data }: { data: Awaited<ReturnType<typeof loadPipelinePage>> }) {
   const listInput = {
+    source: data.sourceFilter,
     posting: data.postingFilter,
     client: data.clientFilter,
     stage: data.stageFilter,
