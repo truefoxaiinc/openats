@@ -88,7 +88,7 @@ export async function CandidateProfile({ id }: { id: string }) {
     notetakerReady,
   ] = await Promise.all([
     db.opportunity.findFirst({
-      where: { id, orgId: ctx.orgId },
+      where: { id, orgId: ctx.orgId, contact: { orgId: ctx.orgId } },
       include: {
         contact: { include: { resumeFile: true, caseStudies: { orderBy: { position: 'asc' } } } },
         posting: {
@@ -169,7 +169,7 @@ export async function CandidateProfile({ id }: { id: string }) {
     // A notetaker of the viewer's own: their interviews offer "Attach a recording"
     hasUsableNotetaker(ctx),
   ]);
-  if (!opportunity) notFound();
+  if (!opportunity || (opportunity.contact.resumeFile && opportunity.contact.resumeFile.orgId !== ctx.orgId)) notFound();
   const duplicates = await findDuplicates(ctx.orgId, opportunity.contact);
   const answersOf = (raw: unknown) =>
     raw && typeof raw === 'object'
