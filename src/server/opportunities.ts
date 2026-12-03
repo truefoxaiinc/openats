@@ -274,3 +274,16 @@ export async function addNote(ctx: SessionContext, opportunityId: string, body: 
     return note;
   });
 }
+
+export async function assignOpportunityOwner(ctx: SessionContext, id: string, ownerId: string | null) {
+  if (!ctx.userId || !['SUPER_ADMIN','ADMIN','TEAM_MEMBER'].includes(ctx.accessRole)) throw new Error('Forbidden');
+  return db.$transaction(async tx => {
+    const opportunity = await tx.opportunity.findFirst({where:{id,orgId:ctx.orgId,confidential:false,contact:{orgId:ctx.orgId,isAnonymized:false}}});
+    if (!opportunity) throw new Error('Opportunity not found');
+    if (ownerId && !await tx.user.findFirst({where:{id:ownerId,orgId:ctx.orgId,deactivatedAt:null,accessRole:{in:['SUPER_ADMIN','ADMIN','TEAM_MEMBER']}}})) throw new Error('Owner not found');
+    if (opportunity.ownerId === ownerId) return opportunity;
+    const updated = await tx.opportunity.update({where:{id,orgId:ctx.orgId},data:{ownerId}});
+    await emitEvent(tx,{orgId:ctx.orgId,...actorOf(ctx),verb:'opportunity.owner_changed',subjectType:'opportunity',subjectId:id,payload:{previousOwnerId:opportunity.ownerId,ownerId}});
+    return updated;
+  });
+}

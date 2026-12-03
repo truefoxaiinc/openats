@@ -1084,3 +1084,12 @@ export async function removeContactsFromPoolAction(
   }
   return { skipped: Math.max(0, ids.length - POOL_BULK_LIMIT) };
 }
+
+export async function assignOpportunityOwnerAction(id: string, formData: FormData) {
+  const ctx = await requireSession();
+  const owner = formData.get('ownerId');
+  if (typeof owner !== 'string' || owner.length > 100) throw new Error('Invalid owner');
+  const { assignOpportunityOwner } = await import('@/server/opportunities');
+  await assignOpportunityOwner(ctx,id,owner || null);
+  revalidatePath('/candidates/[id]','page');
+}

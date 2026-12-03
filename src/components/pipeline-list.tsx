@@ -654,6 +654,7 @@ export function PipelineList({
             <span className="text-xs font-medium tabular-nums text-ink-2">
               {fmt(selected.size)} selected{matching === null ? '' : ` of ${fmt(matching)}`}
             </span>
+            {selected.size >= 2 && selected.size <= 4 ? <Link className="text-sm underline" href={"/pipeline/compare?ids="+encodeURIComponent([...selected].join(","))}>Compare selected</Link> : null}
             <span className="flex items-center gap-1.5">
               <ArrowRight size={13} className="text-ink-2" />
               <Dropdown

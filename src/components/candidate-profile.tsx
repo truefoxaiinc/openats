@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { db } from '@/lib/db';
 import { requireSession } from '@/lib/session';
-import { addNoteAction, saveCustomFieldsAction } from '@/app/(app)/actions';
+import { assignOpportunityOwnerAction, addNoteAction, saveCustomFieldsAction } from '@/app/(app)/actions';
 import { CandidateStatusControls } from '@/components/archive-controls';
 import { ActivityFeed } from '@/components/activity-feed';
 import { InterviewSection } from '@/components/interview-section';
@@ -310,6 +310,7 @@ export async function CandidateProfile({ id }: { id: string }) {
           postingId={opportunity.posting?.id ?? null}
           roleOwner={opportunity.posting?.owner ?? null}
           candidateOwner={opportunity.owner}
+          assignment={!opportunity.confidential && !contact.isAnonymized && ['SUPER_ADMIN','ADMIN','TEAM_MEMBER'].includes(ctx.accessRole) ? {id:opportunity.id,people:teammates.filter(t=>['SUPER_ADMIN','ADMIN','TEAM_MEMBER'].includes(t.accessRole)).map(t=>({id:t.id,name:t.name}))} : undefined}
           teammates={teammates.map((t) => ({ id: t.id, name: t.name, email: t.email }))}
         />
       </div>
@@ -510,6 +511,7 @@ export async function CandidateProfile({ id }: { id: string }) {
               postingId={opportunity.posting?.id ?? null}
               roleOwner={opportunity.posting?.owner ?? null}
               candidateOwner={opportunity.owner}
+          assignment={!opportunity.confidential && !contact.isAnonymized && ['SUPER_ADMIN','ADMIN','TEAM_MEMBER'].includes(ctx.accessRole) ? {id:opportunity.id,people:teammates.filter(t=>['SUPER_ADMIN','ADMIN','TEAM_MEMBER'].includes(t.accessRole)).map(t=>({id:t.id,name:t.name}))} : undefined}
               teammates={teammates.map((t) => ({ id: t.id, name: t.name, email: t.email }))}
             />
           </div>
@@ -813,13 +815,16 @@ function RecruiterSection({
   postingId,
   roleOwner,
   candidateOwner,
+  assignment,
   teammates,
 }: {
   postingId: string | null;
   roleOwner: Person | null;
   candidateOwner: Person | null;
+  assignment?: {id:string;people:{id:string;name:string}[]};
   teammates: Person[];
 }) {
+  const assignmentForm = assignment ? <form action={assignOpportunityOwnerAction.bind(null,assignment.id)} className="mt-3 flex flex-wrap gap-2"><label className="w-full text-xs text-ink-2">Application owner</label><select aria-label="Application owner" name="ownerId" defaultValue={candidateOwner?.id ?? ''} className="min-w-0 rounded-field border border-line bg-surface p-2 text-sm"><option value="">Unassigned</option>{assignment.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><button className="rounded-field border border-line px-3 text-sm" type="submit">Save</button></form> : null;
   if (!postingId) {
     return (
       <section>
@@ -836,6 +841,7 @@ function RecruiterSection({
             )}
           </div>
         </div>
+        {assignmentForm}
       </section>
     );
   }
@@ -845,6 +851,7 @@ function RecruiterSection({
       <div className={`${surface} p-1.5`}>
         <RoleOwner postingId={postingId} owner={roleOwner} teammates={teammates} />
       </div>
+      {assignmentForm}
       {candidateOwner && candidateOwner.id !== roleOwner?.id ? (
         <p className="mt-2 px-1 text-xs text-ink-2">This candidate is assigned to {candidateOwner.name}.</p>
       ) : null}
