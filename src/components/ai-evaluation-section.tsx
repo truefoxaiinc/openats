@@ -9,7 +9,7 @@ import { Bot } from '@/components/ui/bot';
 import { LocalTime } from '@/components/local-time';
 import { DitherBar } from '@/components/ui/dither';
 import { MatchCriteriaEditor } from '@/components/match-criteria-editor';
-import { orderResults, scoreTone, type CriterionResult, type MatchCriterion } from '@/lib/match-criteria';
+import { evidenceCoverage, orderResults, scoreTone, type CriterionResult, type MatchCriterion } from '@/lib/match-criteria';
 import { cn } from '@/lib/utils';
 
 const RATING_LABELS: Record<number, string> = {
@@ -99,14 +99,14 @@ export function AiEvaluationSection({
       {pending ? (
         <p className="animate-fade-rise mb-3 text-sm">
           <ThinkingStates
-            lines={['Reading the resume…', 'Checking the application note…', 'Weighing the scorecards…']}
+            lines={['Reading the resume…', 'Checking the application note…', 'Checking role criteria…']}
           />
         </p>
       ) : null}
 
       {evaluations.length === 0 ? (
         <p className="text-sm text-ink-2">
-          No evaluations yet. AI reads the resume, application note, and scorecards — advisory
+          No evaluations yet. AI reads the resume and application note — advisory
           input only, never a decision.
         </p>
       ) : (
@@ -121,15 +121,15 @@ export function AiEvaluationSection({
                   {/* How well they meet the role's criteria, then the overall verdict */}
                   {ev.matchScore !== null ? (
                     <div>
-                      <p className="text-xs text-ink-2">Match</p>
+                      <p className="text-xs text-ink-2">Evidence-weighted match</p>
                       <p className="mt-0.5 text-2xl tabular-nums text-ink">{ev.matchScore}%</p>
                       <p className="mt-3 text-xs tabular-nums text-ink-2">
-                        {ev.criteria.filter((c) => (c.score ?? 0) >= 75).length} of {ev.criteria.length} criteria met
+                        {ev.criteria.filter((c) => (c.score ?? 0) >= 75).length} of {ev.criteria.length} criteria supported
                       </p>
                     </div>
                   ) : null}
                   <div>
-                    <p className="text-xs text-ink-2">Recommendation</p>
+                    <p className="text-xs text-ink-2">AI suggestion (unverified)</p>
                     <p className="mt-0.5 flex items-center gap-2 text-2xl text-ink">
                       <StatusDot tone={RATING_TONES[ev.recommendation]} className="size-2" />
                       {RATING_LABELS[ev.recommendation]}
@@ -152,7 +152,7 @@ export function AiEvaluationSection({
                 </span>
               </div>
 
-              {ev.criteria.length ? <CriteriaChips results={ev.criteria} /> : null}
+              {ev.criteria.length ? <><p className="mt-3 text-xs text-ink-2">Evidence coverage: {evidenceCoverage(ev.criteria)}%. Unknown criteria reduce the evidence score, but do not establish missing qualifications. Verify excerpts and scores before making decisions. Older evaluations may contain unverified evidence.</p><CriteriaChips results={ev.criteria} /></> : null}
 
               {/* Before criteria: a positive dot marks a strength, a caution dot a concern */}
               {!ev.criteria.length && (ev.strengths.length || ev.concerns.length) ? (
@@ -229,7 +229,7 @@ function CriteriaChips({ results }: { results: CriterionResult[] }) {
           <span className="font-medium text-ink">{shown.label}</span>
           {shown.must ? ' · must-have' : ''}
           {' — '}
-          {shown.evidence || 'Nothing in the resume, application or interviews speaks to this yet.'}
+          {shown.evidence || 'No validated evidence available for this requirement.'}
         </p>
       ) : null}
     </div>
