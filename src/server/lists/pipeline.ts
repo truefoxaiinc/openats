@@ -282,7 +282,7 @@ export function namePageSql(
       SELECT ${ROW_COLUMNS}
       FROM (
         SELECT s.id FROM scope s
-        CROSS JOIN LATERAL (SELECT c.name, c.id FROM "Contact" c WHERE c.id = s."contactId" LIMIT 1) c
+        CROSS JOIN LATERAL (SELECT c.name, c.id FROM "Contact" c WHERE c.id = s."contactId" AND c."orgId" = ${f.orgId} LIMIT 1) c
         WHERE (SELECT yes FROM small) ${seekOn(Prisma.sql`s.id`)}
         ORDER BY c.name, c.id, s.id
         LIMIT ${intSql(limit + 1)}
@@ -362,13 +362,13 @@ export async function pipelineCounts(
   const rows = await db.$queryRaw<{ stageId: string; n: number }[]>(countsSql(f, cap));
   const total = rows.reduce((sum, r) => sum + r.n, 0);
   // Only a search is bounded; without one the counts are exact at any size.
-  if (searchText(f) && total > cap) return { counts: {}, total: cap, capped: true };
+  if ((searchText(f) || f.source) && total > cap) return { counts: {}, total: cap, capped: true };
   return { counts: Object.fromEntries(rows.map((r) => [r.stageId, r.n])), total, capped: false };
 }
 
 export function countsSql(f: PipelineFilter, cap = COUNT_CAP): Prisma.Sql {
   const where = pipelineFilterSql(f, VIEW_STATUSES[f.view], { stage: false });
-  return searchText(f)
+  return searchText(f) || f.source
     ? Prisma.sql`
         SELECT s."stageId", count(*)::int AS n FROM (
           SELECT o."stageId" FROM "Opportunity" o ${searchJoins(f)}
