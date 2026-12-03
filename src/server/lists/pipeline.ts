@@ -28,6 +28,8 @@ export type PipelineFilter = {
   postingIds?: string[] | null;
   q?: string;
   source?: 'portal' | 'other';
+  evidence?: string;
+  screening?: 'pending' | 'reviewed' | '50' | '75' | '90';
 };
 
 /** The pipeline's URL params, already whitelisted to strings. */
@@ -39,6 +41,8 @@ export type PipelineParams = {
   status?: string;
   sort?: string;
   source?: string;
+  evidence?: string;
+  screening?: string;
 };
 
 /**
@@ -62,6 +66,8 @@ export function pipelineFilterFor(
     stageId: input.stage || undefined,
     postingIds,
     q: input.q?.trim() || undefined,
+    evidence: input.evidence?.trim().slice(0,120) || undefined,
+    screening: input.screening === 'pending' || input.screening === 'reviewed' || input.screening === '50' || input.screening === '75' || input.screening === '90' ? input.screening : undefined,
     source: input.source === 'portal' || input.source === 'other' ? input.source : undefined,
   };
 }
@@ -122,6 +128,15 @@ export function pipelineFilterSql(
   if (f.source) {
     const portal = Prisma.sql`EXISTS (SELECT 1 FROM "CandidateApplication" ca WHERE ca."opportunityId" = o.id AND ca."postingId" = o."postingId")`;
     parts.push(f.source === 'portal' ? portal : Prisma.sql`NOT (${portal})`);
+  }
+  if (f.evidence) {
+    parts.push(Prisma.sql`EXISTS (SELECT 1 FROM "Contact" evidence WHERE evidence.id = o."contactId" AND evidence."orgId" = o."orgId" AND NOT evidence."isAnonymized" AND evidence."resumeText" ILIKE ${likePattern(f.evidence)} ESCAPE '\\')`);
+  }
+  if (f.screening) {
+    const latest = Prisma.sql`SELECT ev."matchScore" FROM "AiEvaluation" ev WHERE ev."opportunityId" = o.id AND ev."orgId" = o."orgId" AND ev.model <> 'mock' ORDER BY ev."createdAt" DESC, ev.id DESC LIMIT 1`;
+    if (f.screening === 'pending') parts.push(Prisma.sql`NOT EXISTS (${latest})`);
+    else if (f.screening === 'reviewed') parts.push(Prisma.sql`EXISTS (${latest})`);
+    else parts.push(Prisma.sql`(${latest}) >= ${Number(f.screening)}`);
   }
   const q = searchText(f);
   if (q) {
@@ -362,13 +377,13 @@ export async function pipelineCounts(
   const rows = await db.$queryRaw<{ stageId: string; n: number }[]>(countsSql(f, cap));
   const total = rows.reduce((sum, r) => sum + r.n, 0);
   // Only a search is bounded; without one the counts are exact at any size.
-  if ((searchText(f) || f.source) && total > cap) return { counts: {}, total: cap, capped: true };
+  if ((searchText(f) || f.source || f.evidence || f.screening) && total > cap) return { counts: {}, total: cap, capped: true };
   return { counts: Object.fromEntries(rows.map((r) => [r.stageId, r.n])), total, capped: false };
 }
 
 export function countsSql(f: PipelineFilter, cap = COUNT_CAP): Prisma.Sql {
   const where = pipelineFilterSql(f, VIEW_STATUSES[f.view], { stage: false });
-  return searchText(f) || f.source
+  return searchText(f) || f.source || f.evidence || f.screening
     ? Prisma.sql`
         SELECT s."stageId", count(*)::int AS n FROM (
           SELECT o."stageId" FROM "Opportunity" o ${searchJoins(f)}
@@ -383,7 +398,7 @@ export function countsSql(f: PipelineFilter, cap = COUNT_CAP): Prisma.Sql {
 /** Whether anything is in scope at all, ignoring search and the stage tab ("Pipeline is empty"). */
 export async function pipelineHasAny(f: PipelineFilter): Promise<boolean> {
   if (f.postingIds && f.postingIds.length === 0) return false;
-  const scope = { ...f, q: undefined, stageId: undefined, source: undefined };
+  const scope = { ...f, q: undefined, stageId: undefined, source: undefined, evidence: undefined, screening: undefined };
   const [row] = await db.$queryRaw<{ any: boolean }[]>`
     SELECT EXISTS (SELECT 1 FROM "Opportunity" o WHERE ${pipelineFilterSql(scope, VIEW_STATUSES[f.view])}) AS any`;
   return Boolean(row?.any);
