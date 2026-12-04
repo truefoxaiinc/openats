@@ -167,6 +167,25 @@ def build(draft, source, output):
             body.extend(block(s))
         if len(body)==0:
             body.append(paragraph(""))
+        # A user-selected font overrides the Latin typeface without changing
+        # sizes, weights, spacing, colors, or non-Latin fallback fonts.
+        font=draft.get("font")
+        if font is not None:
+            if font not in {"Noto Sans","Noto Serif","Liberation Sans","Liberation Serif","Liberation Mono"}:
+                raise ValueError("Unknown font")
+            for run in body.iter(q("r")):
+                props=run.find(q("rPr"))
+                if props is None:
+                    props=node("rPr")
+                    run.insert(0,props)
+                fonts=props.find(q("rFonts"))
+                if fonts is None:
+                    fonts=node("rFonts")
+                    props.insert(0,fonts)
+                for attr in ("asciiTheme","hAnsiTheme"):
+                    fonts.attrib.pop(q(attr),None)
+                fonts.set(q("ascii"),font)
+                fonts.set(q("hAnsi"),font)
         sect=add(body,"sectPr")
         sect.append(copy.deepcopy(size))
         sect.append(copy.deepcopy(margins))
