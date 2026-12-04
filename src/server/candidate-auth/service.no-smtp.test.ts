@@ -38,7 +38,7 @@ describe('optional candidate email verification', () => {
     expect(sendCandidateEmail).not.toHaveBeenCalled();
     expect(await loginCandidate({email,password})).toEqual({ok:true});
     expect(db.candidateAccount.update).not.toHaveBeenCalled();
-    expect(createCandidateSession).toHaveBeenCalledWith('candidate-id');
+    expect(createCandidateSession).toHaveBeenCalledWith('candidate-id', false);
   });
   it('does not change existing accounts on duplicate signup', async () => {
     vi.mocked(db.candidateAccount.findUnique).mockResolvedValueOnce({id:'existing'} as never);
