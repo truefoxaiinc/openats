@@ -47,3 +47,10 @@ export async function activeSessionUser(userId: string): Promise<SessionUser | n
   });
   return user ? toSessionUser(user) : null;
 }
+
+/** Never accept a JWT issued for another workspace. */
+export async function validateRecruiterIdentity(id: string | undefined, orgId: string | undefined) {
+  if (!id || !orgId) return null;
+  const current=await activeSessionUser(id);
+  return current?.orgId===orgId?current:null;
+}
