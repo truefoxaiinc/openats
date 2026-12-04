@@ -31,5 +31,6 @@ export async function GET(request: Request) {
   response.cookies.set('openats.candidate-oauth-state', state, cookieOptions(https));
   response.cookies.set('openats.candidate-oauth-verifier', verifier, cookieOptions(https));
   response.cookies.set('openats.candidate-oauth-nonce', nonce, cookieOptions(https));
+  response.cookies.set('openats.candidate-oauth-remember', new URL(request.url).searchParams.get('remember') === '1' ? '1' : '0', cookieOptions(https));
   return response;
 }
