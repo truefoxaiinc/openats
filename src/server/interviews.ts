@@ -1,4 +1,4 @@
-import type { InterviewState } from '@prisma/client';
+import type { Prisma, InterviewState } from '@prisma/client';
 import { db } from '@/lib/db';
 import { actorOf, emitEvent } from '@/server/events';
 import { buildOpportunityVars, sendEmail } from '@/server/email';
@@ -16,17 +16,30 @@ export type ScheduleInterviewInput = {
   focusAreas?: string[];
 };
 
+function requireInterviewManager(ctx: SessionContext) {
+  if (!['SUPER_ADMIN','ADMIN','TEAM_MEMBER'].includes(ctx.accessRole)) throw new Error('Forbidden');
+}
+async function validateSlot(tx: Prisma.TransactionClient, orgId: string, opportunityId: string, startAt: Date, durationMins: number, panelistIds: string[], excludeId?: string) {
+  if (!Number.isFinite(startAt.getTime()) || !Number.isInteger(durationMins) || durationMins < 15 || durationMins > 480) throw new Error('Invalid interview time or duration');
+  if (!panelistIds.length || panelistIds.length > 50) throw new Error('Select interviewers');
+  const panelists = await tx.user.findMany({where:{orgId,id:{in:panelistIds},deactivatedAt:null}});
+  if (panelists.length !== new Set(panelistIds).size) throw new Error('Invalid interviewer');
+  const end = new Date(startAt.getTime()+durationMins*60000);
+  const existing = await tx.interview.findMany({where:{orgId,state:'SCHEDULED',id:excludeId?{not:excludeId}:undefined,startAt:{lt:end},OR:[{opportunityId},{panelists:{some:{id:{in:panelistIds}}}}]},select:{startAt:true,durationMins:true}});
+  if (existing.some(i=>i.startAt.getTime()+i.durationMins*60000>startAt.getTime())) throw new Error('Interview time conflicts with an existing booking');
+  return panelists;
+}
+
 export async function scheduleInterview(ctx: SessionContext, input: ScheduleInterviewInput) {
+  requireInterviewManager(ctx);
   const interview = await db.$transaction(async (tx) => {
     const opportunity = await tx.opportunity.findFirst({
-      where: { id: input.opportunityId, orgId: ctx.orgId },
+      where: { id: input.opportunityId, orgId: ctx.orgId, status:'ACTIVE',contact:{orgId:ctx.orgId,isAnonymized:false},NOT:{candidateApplication:{is:{withdrawnAt:{not:null}}}} },
       include: { contact: true },
     });
     if (!opportunity) throw new Error('Opportunity not found');
 
-    const panelists = await tx.user.findMany({
-      where: { id: { in: input.panelistIds }, orgId: ctx.orgId },
-    });
+    const panelists = await validateSlot(tx,ctx.orgId,opportunity.id,input.startAt,input.durationMins,input.panelistIds);
 
     const interview = await tx.interview.create({
       data: {
@@ -54,7 +67,7 @@ export async function scheduleInterview(ctx: SessionContext, input: ScheduleInte
       },
     });
     return interview;
-  });
+  },{isolationLevel:'Serializable'});
 
   // Automated candidate confirmation (org setting)
   await sendInterviewConfirmation({
@@ -166,13 +179,16 @@ export async function setInterviewState(
   interviewId: string,
   state: InterviewState,
 ) {
+  requireInterviewManager(ctx);
   return db.$transaction(async (tx) => {
     const interview = await tx.interview.findFirst({
-      where: { id: interviewId, orgId: ctx.orgId },
+      where: { id: interviewId, orgId: ctx.orgId, opportunity:{orgId:ctx.orgId,contact:{orgId:ctx.orgId}} },
       include: { opportunity: { include: { contact: true } } },
     });
     if (!interview) throw new Error('Interview not found');
 
+    if (interview.state === state) return interview;
+    if (interview.state !== 'SCHEDULED' || state === 'SCHEDULED') throw new Error('Invalid interview state transition');
     const updated = await tx.interview.update({
       where: { id: interview.id },
       data: { state },
@@ -186,5 +202,17 @@ export async function setInterviewState(
       payload: { contactName: interview.opportunity.contact.name, title: interview.title },
     });
     return updated;
-  });
+  },{isolationLevel:'Serializable'});
+}
+
+export async function rescheduleInterview(ctx: SessionContext, id: string, startAt: Date, durationMins: number, panelistIds: string[]) {
+  requireInterviewManager(ctx);
+  return db.$transaction(async tx=>{
+    const interview=await tx.interview.findFirst({where:{id,orgId:ctx.orgId,state:'SCHEDULED',opportunity:{orgId:ctx.orgId,status:'ACTIVE',contact:{orgId:ctx.orgId,isAnonymized:false},NOT:{candidateApplication:{is:{withdrawnAt:{not:null}}}}}}});
+    if(!interview) throw new Error('Interview unavailable');
+    await validateSlot(tx,ctx.orgId,interview.opportunityId,startAt,durationMins,panelistIds,id);
+    const updated=await tx.interview.update({where:{id,orgId:ctx.orgId},data:{startAt,durationMins,panelists:{set:panelistIds.map(id=>({id}))}}});
+    await emitEvent(tx,{orgId:ctx.orgId,...actorOf(ctx),verb:'interview.rescheduled',subjectType:'opportunity',subjectId:interview.opportunityId,payload:{interviewId:id,startAt:startAt.toISOString(),previousStartAt:interview.startAt.toISOString()}});
+    return updated;
+  },{isolationLevel:'Serializable'});
 }

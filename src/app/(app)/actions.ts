@@ -1093,3 +1093,16 @@ export async function assignOpportunityOwnerAction(id: string, formData: FormDat
   await assignOpportunityOwner(ctx,id,owner || null);
   revalidatePath('/candidates/[id]','page');
 }
+
+export async function rescheduleInterviewAction(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const ctx=await requireSession();
+  try {
+    const {rescheduleInterview}=await import('@/server/interviews');
+    const updated=await rescheduleInterview(ctx,id,new Date(String(formData.get('startAt')??'')+'Z'),Number(formData.get('durationMins')),formData.getAll('panelistIds').map(String));
+    revalidatePath('/interviews');
+    revalidatePath('/interviews/'+id);
+    revalidatePath('/candidates/'+updated.opportunityId);
+    revalidatePath('/candidate/interviews');
+    return undefined;
+  } catch (e) { return {error:e instanceof Error && /^(Invalid|Select|Interview|Forbidden)/.test(e.message)?e.message:'Could not reschedule interview. Refresh and retry.'}; }
+}
