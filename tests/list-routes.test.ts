@@ -47,7 +47,11 @@ describe('list routes without a session', () => {
     expect(res).toBeInstanceOf(Response);
     expect((res as Response).status).toBe(401);
     expect(authorized({ auth: null, request: { nextUrl: new URL('http://localhost/pipeline') } })).toBe(false);
-    expect(authorized({ auth: { user: { id: 'u' } }, request: { nextUrl: new URL('http://localhost/api/lists/pipeline') } })).toBe(true);
+    expect(authorized({ auth: { user: { id: 'u', orgId: 'org-1' } }, request: { nextUrl: new URL('http://localhost/api/lists/pipeline') } })).toBe(true);
+    // An incomplete JWT must not grant access to tenant-specific list routes.
+    const incomplete = authorized({ auth: { user: { id: 'u' } }, request: { nextUrl: new URL('http://localhost/api/lists/pipeline') } });
+    expect(incomplete).toBeInstanceOf(Response);
+    expect((incomplete as Response).status).toBe(401);
   });
 });
 

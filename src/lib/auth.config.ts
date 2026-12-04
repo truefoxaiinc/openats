@@ -15,7 +15,7 @@ export const authConfig = {
   secret: process.env.AUTH_SECRET ?? `ephemeral-${crypto.randomUUID()}`,
   callbacks: {
     authorized({ auth, request: { nextUrl } }) {
-      const loggedIn = !!auth?.user;
+      const loggedIn = !!auth?.user?.id && !!auth.user.orgId;
       // The marketing site lives at the root — public. Signed-in visitors go
       // straight to the app from here, so the page itself stays static and
       // CDN-cacheable.
@@ -35,7 +35,7 @@ export const authConfig = {
       const isAuthPage =
         nextUrl.pathname.startsWith('/login') || nextUrl.pathname.startsWith('/signup');
       if (isAuthPage) {
-        if (loggedIn) return Response.redirect(new URL('/dashboard', nextUrl));
+        // Edge JWTs may outlive account deactivation. Let the server validate login pages.
         return true;
       }
       return loggedIn;

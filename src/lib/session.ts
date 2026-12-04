@@ -27,11 +27,11 @@ export const getAuthSession = cache(async () => auth());
 /** Resolve the signed-in user's tenant context, or redirect to login. */
 export const requireSession = cache(async (): Promise<SessionContext> => {
   const session = await getAuthSession();
-  if (!session?.user?.id || !session.user.orgId) redirect('/login');
+  if (!session?.user?.id || !session.user.orgId || !session.user.accessRole) redirect('/login');
   return {
     userId: session.user.id,
     orgId: session.user.orgId,
-    accessRole: String(session.user.accessRole ?? 'TEAM_MEMBER'),
+    accessRole: String(session.user.accessRole),
   };
 });
 
@@ -41,11 +41,11 @@ export const requireSession = cache(async (): Promise<SessionContext> => {
  */
 export const getSessionContext = cache(async (): Promise<SessionContext | null> => {
   const session = await getAuthSession();
-  if (!session?.user?.id || !session.user.orgId) return null;
+  if (!session?.user?.id || !session.user.orgId || !session.user.accessRole) return null;
   return {
     userId: session.user.id,
     orgId: session.user.orgId,
-    accessRole: String(session.user.accessRole ?? 'TEAM_MEMBER'),
+    accessRole: String(session.user.accessRole),
   };
 });
 

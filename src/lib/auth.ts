@@ -11,7 +11,7 @@ import {
   googleAuthEnabled,
   googleSignInCallback,
 } from '@/server/google-auth';
-import { sessionOrgSelect, toSessionUser } from '@/server/session-user';
+import { validateRecruiterIdentity, sessionOrgSelect, toSessionUser } from '@/server/session-user';
 
 const providers: Provider[] = [
   Credentials({
@@ -65,6 +65,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   providers,
   callbacks: {
     ...authConfig.callbacks,
+    async jwt({token,user}) {
+      const id=user?.id ?? token.userId;
+      const orgId=user?.orgId ?? token.orgId;
+      const current=await validateRecruiterIdentity(id,orgId);
+      if (!current) return null;
+      return {...token,userId:current.id,orgId:current.orgId,accessRole:current.accessRole,orgName:current.orgName,orgLogoFileId:current.orgLogoFileId,onboardedAt:current.onboardedAt,name:current.name,email:current.email};
+    },
     async signIn({ user, account, profile }) {
       if (account?.provider === 'google') {
         return googleSignInCallback(user as unknown as Record<string, unknown>, profile);
