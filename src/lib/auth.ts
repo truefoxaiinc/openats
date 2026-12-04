@@ -11,7 +11,9 @@ import {
   googleAuthEnabled,
   googleSignInCallback,
 } from '@/server/google-auth';
-import { validateRecruiterIdentity, sessionOrgSelect, toSessionUser } from '@/server/session-user';
+import { sessionOrgSelect, toSessionUser } from '@/server/session-user';
+
+import { issueRecruiterSession, validateRecruiterSession, revokeRecruiterSession, RECRUITER_SESSION_MAX_AGE } from '@/server/recruiter-session';
 
 const providers: Provider[] = [
   Credentials({
@@ -63,12 +65,20 @@ if (googleAuthEnabled()) {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   providers,
+  session: { strategy: 'jwt', maxAge: RECRUITER_SESSION_MAX_AGE },
+  events: {
+    async signOut(message) {
+      if ('token' in message) await revokeRecruiterSession(message.token?.userId, message.token?.recruiterSessionRef);
+    },
+  },
   callbacks: {
     ...authConfig.callbacks,
     async jwt({token,user}) {
       const id=user?.id ?? token.userId;
       const orgId=user?.orgId ?? token.orgId;
-      const current=await validateRecruiterIdentity(id,orgId);
+      const issued = user ? await issueRecruiterSession(id, orgId) : null;
+      const current = user ? issued?.current : await validateRecruiterSession(id, orgId, token.recruiterSessionRef);
+      if (issued) token.recruiterSessionRef = issued.reference;
       if (!current) return null;
       return {...token,userId:current.id,orgId:current.orgId,accessRole:current.accessRole,orgName:current.orgName,orgLogoFileId:current.orgLogoFileId,onboardedAt:current.onboardedAt,name:current.name,email:current.email};
     },

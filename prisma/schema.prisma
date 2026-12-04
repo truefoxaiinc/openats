@@ -95,7 +95,6 @@ model Organization {
   importJobs       ImportJob[]
   importRefs       ImportRef[]
   shareLinks       ShareLink[]
-  recruiterSessions RecruiterSession[]
   transcriptConnections TranscriptConnection[]
   externalMeetings ExternalMeeting[]
 }
@@ -157,6 +156,8 @@ model User {
   resolvedApprovals  ApprovalRequest[]    @relation("ApprovalResolver")
   referrals          Referral[]
   transcriptConnections TranscriptConnection[]
+
+  recruiterSessions RecruiterSession[]
 
   @@unique([orgId, email])
   // One Google account can sign in to several workspaces, as one user in each.

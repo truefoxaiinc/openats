@@ -168,10 +168,10 @@ async function session(): Promise<Record<string, unknown> | null> {
   return decode({ token, secret: authConfig.secret, salt: SESSION_COOKIE });
 }
 
-/** The session without what differs per issue (issued-at, expiry, token id). */
+/** Compare user and workspace claims, not per-login JWT metadata or the private session reference. */
 function fields(token: Record<string, unknown> | null) {
   if (!token) return null;
-  const { iat: _iat, exp: _exp, jti: _jti, ...rest } = token;
+  const { iat: _iat, exp: _exp, jti: _jti, recruiterSessionRef: _recruiterSessionRef, ...rest } = token;
   return rest;
 }
 
@@ -273,7 +273,14 @@ describe.skipIf(!hasDb)('Continue with Google', () => {
     expect(createHash('sha256').update(verifier).digest('base64url')).toBe(authUrl.searchParams.get('code_challenge'));
     expect(google.tokenRequests.at(-1)?.get('redirect_uri')).toBe(`${ORIGIN}/api/auth/callback/google`);
 
-    expect(fields(await session())).toEqual(fields(passwordSession));
+    const googleSession = await session();
+    expect(fields(googleSession)).toEqual(fields(passwordSession));
+    expect(googleSession?.recruiterSessionRef).toEqual(expect.any(String));
+    expect(googleSession?.recruiterSessionRef).not.toBe(passwordSession?.recruiterSessionRef);
+    // Two distinct logins must be independently revocable, even for the same user.
+    const sessions = await db.recruiterSession.findMany({ where: { userId, revokedAt: null } });
+    expect(sessions).toHaveLength(2);
+    expect(new Set(sessions.map((row) => row.tokenHash)).size).toBe(2);
     const user = await db.user.findUniqueOrThrow({ where: { id: userId } });
     expect(user.googleSub).toBe(sub);
     expect(user.passwordHash).not.toBeNull(); // they can still use it
