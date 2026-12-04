@@ -21,6 +21,7 @@ export function CandidateAuthForm({ mode, token = '', errorMessage = '' }: { mod
   const router = useRouter();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [password, setPassword] = useState('');
   const [phoneE164, setPhoneE164] = useState('');
   const [phoneCountryCode, setPhoneCountryCode] = useState('');
@@ -38,7 +39,7 @@ export function CandidateAuthForm({ mode, token = '', errorMessage = '' }: { mod
     setMessage('');
     const payload: Record<string, unknown> = {};
     if (mode === 'signup') Object.assign(payload, { name, email, password, phoneE164, phoneCountryCode, termsAccepted, privacyPolicyAccepted });
-    if (mode === 'login') Object.assign(payload, { email, password });
+    if (mode === 'login') Object.assign(payload, { email, password, rememberMe });
     if (mode === 'forgot' || mode === 'resend') Object.assign(payload, { email });
     if (mode === 'reset') Object.assign(payload, { token, password });
     if (mode === 'verify' || mode === 'claim') Object.assign(payload, { token });
@@ -110,12 +111,13 @@ export function CandidateAuthForm({ mode, token = '', errorMessage = '' }: { mod
               <input type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={mode === 'login' ? 1 : 12} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-ink outline-none focus:border-ink-3" />
             </label>
           ) : null}
+          {mode === 'login' && <label className="flex items-start gap-2 text-sm text-ink-2"><input type="checkbox" checked={rememberMe} onChange={e=>setRememberMe(e.target.checked)} className="mt-1"/><span>Remember me on this device (up to 30 days; inactivity timeout still applies)</span></label>}
           <Button type="submit" variant="primary" size="lg" disabled={busy} className="w-full">{busy ? 'Please wait…' : item.submit}</Button>
         </form>
         {mode === 'login' ? (
           <>
             <div className="my-5 flex items-center gap-3 text-xs text-ink-3"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>
-            <a href="/api/candidate-auth/google/start" className="flex h-11 w-full items-center justify-center rounded-full border border-line text-sm font-medium text-ink hover:bg-muted">Continue with Google</a>
+            <a href={"/api/candidate-auth/google/start"+(rememberMe?"?remember=1":"")} className="flex h-11 w-full items-center justify-center rounded-full border border-line text-sm font-medium text-ink hover:bg-muted">Continue with Google</a>
             <div className="mt-5 flex justify-between text-sm"><span className="flex gap-3"><Link className="text-ink-2 underline underline-offset-4" href="/candidate/forgot-password">Forgot password?</Link><Link className="text-ink-2 underline underline-offset-4" href="/candidate/resend-verification">Resend verification</Link></span><Link className="font-medium text-ink underline underline-offset-4" href="/candidate/signup">Create account</Link></div>
           </>
         ) : null}
