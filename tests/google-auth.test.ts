@@ -69,7 +69,7 @@ const { db } = await import('@/lib/db');
 const { authConfig } = await import('@/lib/auth.config');
 const { handlers, signIn } = await import('@/lib/auth');
 const { chooseWorkspace, finishGoogleSignup, googleSignIn, login, signup } = await import('@/app/(auth)/actions');
-const { readPendingGoogle, writePendingGoogle } = await import('@/server/google-auth');
+const { readPendingGoogle, writePendingGoogle, writeGoogleRememberIntent } = await import('@/server/google-auth');
 const { createWorkspace } = await import('@/server/workspace');
 const { DEFAULT_STAGES, DEFAULT_ARCHIVE_REASONS } = await import('@/server/org-defaults');
 const { DEFAULT_TEMPLATES } = await import('@/server/email');
@@ -240,6 +240,18 @@ describe.skipIf(!hasDb)('Continue with Google', () => {
     google.tokenRequests.length = 0;
   });
 
+  it('uses the remembered lifetime after a verified Google callback', async () => {
+    const email=address();
+    await passwordWorkspace(email);
+    await writeGoogleRememberIntent(true);
+    await continueWithGoogle(claims(googleSub(),email));
+    const token=await session();
+    expect(token?.recruiterSessionRef).toEqual(expect.any(String));
+    const tokenHash=createHash('sha256').update(String(token?.recruiterSessionRef)).digest('hex');
+    const row=(await db.recruiterSession.findUnique({where:{tokenHash}}))!;
+    expect(row.expiresAt.getTime()-row.createdAt.getTime()).toBe(30*86_400_000);
+    expect(jar.has('source.google-remember')).toBe(false);
+  });
   it('sends people to Google with state, PKCE and the account chooser', async () => {
     const authUrl = await startGoogle();
     expect(`${authUrl.origin}${authUrl.pathname}`).toBe('https://accounts.google.com/o/oauth2/v2/auth');
