@@ -8,14 +8,14 @@ describe('resume export',()=>{
    const draft={title:'Resume',template,sections:[{title:'Skills',content:'മലയാളം 日本語 & <script>alert(1)</script>'}]};
    expect(parseResumeDraft(draft)).toEqual(draft);
    const html=resumeHtml(draft);
-   expect(html).toContain('size:A4');
+   expect(html).toContain('size:letter');
    expect(html).not.toContain('<script>');
    expect(html).toContain('മലയാളം 日本語');
    const docx=renderResumeDocx(draft);
    expect(docx.readUInt32LE(0)).toBe(0x04034b50);
    expect(docx.readUInt32LE(docx.length-22)).toBe(0x06054b50);
    expect(docx.toString('utf8')).toContain('മലയാളം 日本語 &amp; &lt;script&gt;');
-   expect(docx.toString('utf8')).toContain('w:w="11906" w:h="16838"');
+   expect(docx.toString('utf8')).toContain('w:w="12240" w:h="15840"');
   });
  }
  it('rejects unknown templates',()=>expect(parseResumeDraft({title:'Resume',template:'__proto__',sections:[]})).toBeNull());
