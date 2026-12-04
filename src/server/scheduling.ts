@@ -91,14 +91,14 @@ export type CreateSchedulingLinkInput = {
 
 export async function createSchedulingLink(ctx: SessionContext, input: CreateSchedulingLinkInput) {
   const opportunity = await db.opportunity.findFirst({
-    where: { id: input.opportunityId, orgId: ctx.orgId },
+    where: { id: input.opportunityId, orgId: ctx.orgId, status: 'ACTIVE', contact: {orgId:ctx.orgId,isAnonymized:false}, NOT: {candidateApplication:{is:{withdrawnAt:{not:null}}}} },
     include: { contact: true },
   });
   if (!opportunity) throw new Error('Opportunity not found');
   const panelists = await db.user.findMany({
-    where: { id: { in: input.panelistIds }, orgId: ctx.orgId },
+    where: { id: { in: input.panelistIds }, orgId: ctx.orgId, deactivatedAt:null },
   });
-  if (!panelists.length) throw new Error('Pick at least one panelist');
+  if (panelists.length !== new Set(input.panelistIds).size || !panelists.length) throw new Error('Pick at least one panelist');
 
   const dayStartHour = Math.min(Math.max(input.dayStartHour ?? 9, 0), 23);
   const dayEndHour = Math.min(Math.max(input.dayEndHour ?? 17, dayStartHour + 1), 24);
@@ -111,6 +111,8 @@ export async function createSchedulingLink(ctx: SessionContext, input: CreateSch
   }
 
   return db.$transaction(async (tx) => {
+    const active = await tx.opportunity.findFirst({where:{id:opportunity.id,orgId:ctx.orgId,status:'ACTIVE',NOT:{candidateApplication:{is:{withdrawnAt:{not:null}}}}}});
+    if (!active) throw new Error('Opportunity not active');
     const link = await tx.schedulingLink.create({
       data: {
         orgId: ctx.orgId,
@@ -137,7 +139,7 @@ export async function createSchedulingLink(ctx: SessionContext, input: CreateSch
       payload: { contactName: opportunity.contact.name, title: input.title },
     });
     return link;
-  });
+  }, {isolationLevel:'Serializable'});
 }
 
 export async function revokeSchedulingLink(ctx: SessionContext, linkId: string) {
@@ -174,7 +176,7 @@ export async function maybeAutoSendSchedulingLink(
   if (!org?.autoScheduleOnInterviewStages) return null;
 
   const opportunity = await db.opportunity.findFirst({
-    where: { id: opportunityId, orgId: ctx.orgId },
+    where: { id: opportunityId, orgId: ctx.orgId, status:'ACTIVE', NOT:{candidateApplication:{is:{withdrawnAt:{not:null}}}} },
     include: {
       contact: true,
       posting: { include: { planSteps: { orderBy: { order: 'asc' } } } },
@@ -226,8 +228,8 @@ export async function maybeAutoSendSchedulingLink(
 // ---------- candidate side ----------
 
 export function getSchedulingLink(token: string) {
-  return db.schedulingLink.findUnique({
-    where: { token },
+  return db.schedulingLink.findFirst({
+    where: { token, opportunity:{status:'ACTIVE',contact:{isAnonymized:false},NOT:{candidateApplication:{is:{withdrawnAt:{not:null}}}}} },
     include: {
       org: { select: { name: true, logoFileId: true } },
       opportunity: { include: { contact: { select: { name: true } }, posting: { select: { title: true } } } },
@@ -306,7 +308,7 @@ export async function bookSchedulingSlot(token: string, startAtIso: string) {
       where: { token },
       include: { panelists: { select: { id: true } }, opportunity: { include: { contact: true } } },
     });
-    if (!link || link.usedAt) throw new Error('This scheduling link is no longer active');
+    if (!link || link.usedAt || link.opportunity.status !== 'ACTIVE' || link.orgId !== link.opportunity.orgId || link.orgId !== link.opportunity.contact.orgId || link.opportunity.contact.isAnonymized || await tx.candidateApplication.findFirst({where:{opportunityId:link.opportunityId,withdrawnAt:{not:null}},select:{id:true}})) throw new Error('This scheduling link is no longer active');
 
     const open = await listOpenSlots(link);
     if (!open.some((s) => s.startAt.getTime() === startAt.getTime()))
@@ -342,7 +344,7 @@ export async function bookSchedulingSlot(token: string, startAtIso: string) {
       },
     });
     return { interview, link };
-  });
+  }, {isolationLevel:'Serializable'});
 
   await sendInterviewConfirmation({
     orgId: booked.link.orgId,

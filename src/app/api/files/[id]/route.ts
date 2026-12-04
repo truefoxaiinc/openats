@@ -8,6 +8,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const session = await auth();
   if (!session?.user?.id || !session.user.orgId) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 
+  const member = await db.user.findFirst({where:{id:session.user.id,orgId:session.user.orgId,deactivatedAt:null},select:{accessRole:true}});
+  if (!member || !['SUPER_ADMIN','ADMIN','TEAM_MEMBER'].includes(member.accessRole)) return NextResponse.json({error:'forbidden'},{status:403});
   const { id } = await params;
   const file = await db.storedFile.findFirst({
     where: { id, orgId: session.user.orgId },
