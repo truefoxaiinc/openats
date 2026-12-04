@@ -38,9 +38,10 @@ export default async function LoginPage({
           {error}
         </p>
       ) : null}
-      {google ? <GoogleSignIn callbackUrl={callbackUrl} /> : null}
+      {google ? <GoogleSignIn callbackUrl={callbackUrl} rememberMe /> : null}
       <AuthForm
         action={login}
+        rememberMe
         submitLabel="Sign in"
         hidden={{ callbackUrl }}
         fields={[
