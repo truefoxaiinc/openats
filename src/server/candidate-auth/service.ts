@@ -71,7 +71,7 @@ export async function registerCandidate(input: {
   return { ok: true as const, autoVerified: false };
 }
 
-export async function loginCandidate(input: { email: unknown; password: unknown }) {
+export async function loginCandidate(input: { email: unknown; password: unknown; rememberMe?: unknown }) {
   const email = normalizeCandidateEmail(input.email);
   const password = typeof input.password === 'string' ? input.password : '';
   if (!validCandidateEmail(email) || !password) return { ok: false as const, error: 'Invalid email or password.' };
@@ -79,7 +79,7 @@ export async function loginCandidate(input: { email: unknown; password: unknown 
   if (!account?.passwordHash || !(await bcrypt.compare(password, account.passwordHash))) {
     return { ok: false as const, error: 'Invalid email or password.' };
   }
-  await createCandidateSession(account.id);
+  await createCandidateSession(account.id, input.rememberMe === true);
   return { ok: true as const };
 }
 
@@ -225,7 +225,7 @@ export async function confirmApplicationClaim(rawToken: string, candidateAccount
 }
 
 export async function signInCandidateWithGoogle(input: {
-  sub: string; email: string; name: string;
+  sub: string; email: string; name: string; rememberMe?: boolean;
 }) {
   const identity = await db.candidateOAuthIdentity.findUnique({
     where: { provider_providerAccountId: { provider: 'google', providerAccountId: input.sub } },
@@ -238,7 +238,7 @@ export async function signInCandidateWithGoogle(input: {
         data: { emailVerifiedAt: new Date() },
       });
     }
-    await createCandidateSession(identity.candidateAccountId);
+    await createCandidateSession(identity.candidateAccountId, input.rememberMe === true);
     return 'signed-in' as const;
   }
 
@@ -265,7 +265,7 @@ export async function signInCandidateWithGoogle(input: {
         where: { provider_providerAccountId: { provider: 'google', providerAccountId: input.sub } },
       });
       if (raced) {
-        await createCandidateSession(raced.candidateAccountId);
+        await createCandidateSession(raced.candidateAccountId, input.rememberMe === true);
         return 'signed-in' as const;
       }
       return 'email-in-use' as const;
