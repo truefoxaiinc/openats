@@ -20,7 +20,7 @@ def add(parent, name, **attrs):
     parent.append(el)
     return el
 
-def paragraph(text, style="Normal", prototype=None, color=None):
+def paragraph(text, style="Normal", prototype=None, color=None, shade=None):
     p = node("p")
     pp = add(p, "pPr")
     if prototype is not None:
@@ -31,6 +31,8 @@ def paragraph(text, style="Normal", prototype=None, color=None):
                     pp.append(copy.deepcopy(item))
     if pp.find(q("pStyle")) is None:
         pp.insert(0, node("pStyle", val=style))
+    if shade:
+        add(pp,"shd",val="clear",fill=shade)
     r = add(p, "r")
     rp = None
     if prototype is not None:
@@ -100,7 +102,7 @@ def build(draft, source, output):
         def block(s, heading="Heading1", body="Normal", color=None):
             if s is None:
                 return []
-            return [paragraph(s["title"],heading,color=color)]+[
+            return [paragraph(s["title"],heading,color=color,shade="D2EEFF" if template=="original-2" else None)]+[
                 paragraph(line,body,color=color) for line in s["content"].split("\n")]
         contact=take("Contact information")
         lines=contact["content"].split("\n") if contact else []
@@ -136,10 +138,9 @@ def build(draft, source, output):
             side_body="Whitetext" if dark else "Normal"
             sidebar=[]
             if template=="original-3":
-                sidebar.extend(block(summary))
-                summary=None
+                sidebar.extend(block(take("Objective")))
             if dark and name:
-                sidebar.append(paragraph("".join(part[0] for part in name.split()[:2]),"Title"))
+                sidebar.append(paragraph("".join(part[0] for part in name.split()[:2]),"Title",color="D14140",shade="FFFFFF"))
             if contacts:
                 sidebar.append(paragraph("Contact",side_heading,color=color))
                 sidebar.extend(paragraph(line,side_body,color=color) for line in contacts)
@@ -149,7 +150,7 @@ def build(draft, source, output):
             main=[]
             if name:
                 if template=="original-4":
-                    body.append(paragraph(name,"Title"))
+                    body.append(table([width],[[paragraph(name,"Title")]],fill="E5D3C3"))
                 else:
                     main.append(paragraph(name,"Subtitle" if dark else "Title"))
             main.extend(block(summary)+block(exp)+block(edu)+block(skills))
@@ -159,7 +160,7 @@ def build(draft, source, output):
             widths={"original-3":[3692,737,6371],"original-4":[3294,432,6354],"original-6":[2497,867,7436]}[template]
             # Normalize widths to the original page's printable width.
             widths[-1]=width-sum(widths[:-1])
-            body.append(table(widths,[sidebar,[],main],fill="343434" if dark else None))
+            body.append(table(widths,[sidebar,[],main],fill="D14140" if dark else "D3CCF8" if template=="original-3" else None))
         else:
             raise ValueError("Unknown original template")
         for s in pending:
