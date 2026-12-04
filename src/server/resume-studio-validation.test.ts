@@ -8,5 +8,13 @@ describe('resume studio validation',()=>{
   expect(parseResumeDraft({...valid,sections:[{title:'Skills',content:'x'.repeat(20001)}]})).toBeNull();
   expect(parseResumeDraft({...valid,sections:Array(41).fill(valid.sections[0])})).toBeNull();
  });
+ it('round trips a selected font and preserves legacy templates',()=>{
+  const selected={...valid,template:'original-3:noto-serif'};
+  expect(parseResumeDraft(selected)).toEqual(selected);
+  expect(parseResumeDraft({...valid,template:'original-3:default'})).toEqual({...valid,template:'original-3'});
+  expect(parseResumeDraft({...valid,template:'classic:noto-serif'})).toBeNull();
+  expect(parseResumeDraft({...valid,template:'original-3:__proto__'})).toBeNull();
+  expect(parseResumeDraft({...valid,template:'original-3:noto-serif:extra'})).toBeNull();
+ });
  it('rejects malformed payloads',()=>{expect(parseResumeDraft(null)).toBeNull();expect(parseResumeDraft({...valid,sections:[null]})).toBeNull();});
 });

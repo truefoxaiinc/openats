@@ -1,13 +1,13 @@
 import { resumeTemplates, type ResumeTemplate } from '@/lib/resume-studio-templates';
 import { chromium } from 'playwright-core';
-export type ExportResume={title:string;template:ResumeTemplate;sections:{title:string;content:string}[]};
+export type ExportResume={title:string;template:ResumeTemplate;font?:string;sections:{title:string;content:string}[]};
 export function escapeMarkup(value:string) {
  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
 }
 export function resumeHtml(draft:ExportResume) {
  const t=resumeTemplates[draft.template];
  return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><style>'+
- '@page{size:A4;margin:'+t.margin+'mm}body{font-family:"'+t.font+'","Noto Sans Malayalam","Noto Sans Devanagari","Noto Sans CJK SC",sans-serif;font-size:'+t.size+'pt;line-height:1.4;color:#202020;margin:0;overflow-wrap:anywhere}h2{font-size:'+t.heading+'pt;color:#'+t.color+';border-bottom:1px solid #'+t.color+';margin:12pt 0 5pt;break-after:avoid}p{margin:0 0 3pt;white-space:pre-wrap;orphans:2;widows:2}</style></head><body>'+
+ '@page{size:letter;margin:'+t.margin+'mm}body{font-family:"'+t.font+'","Noto Sans Malayalam","Noto Sans Devanagari","Noto Sans CJK SC",sans-serif;font-size:'+t.size+'pt;line-height:1.4;color:#202020;margin:0;overflow-wrap:anywhere}h2{font-size:'+t.heading+'pt;color:#'+t.color+';border-bottom:1px solid #'+t.color+';margin:12pt 0 5pt;break-after:avoid}p{margin:0 0 3pt;white-space:pre-wrap;orphans:2;widows:2}</style></head><body>'+
  draft.sections.filter(s=>s.content.trim()).map(s=>'<section><h2>'+escapeMarkup(s.title)+'</h2>'+s.content.split(/\r?\n/).map(line=>'<p>'+escapeMarkup(line)+'</p>').join('')+'</section>').join('')+'</body></html>';
 }
 let rendering=false;
@@ -21,7 +21,7 @@ export async function renderResumePdf(draft:ExportResume) {
   await page.route('**/*',route=>route.abort());
   await page.setContent(resumeHtml(draft),{waitUntil:'load',timeout:10000});
   page.setDefaultTimeout(15000);
-  return await page.pdf({format:'A4',preferCSSPageSize:true,printBackground:true});
+  return await page.pdf({format:'Letter',preferCSSPageSize:true,printBackground:true});
  } finally {try {await browser?.close();} finally {rendering=false;}}
 }
 // Minimal uncompressed ZIP for OOXML; all names are fixed ASCII paths.
@@ -48,6 +48,6 @@ export function renderResumeDocx(draft:ExportResume) {
  return zipParts({
  '[Content_Types].xml':'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
  '_rels/.rels':'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
- 'word/document.xml':'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+content+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="'+margin+'" w:bottom="'+margin+'" w:left="'+margin+'" w:right="'+margin+'" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>'
+ 'word/document.xml':'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+content+'<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="'+margin+'" w:bottom="'+margin+'" w:left="'+margin+'" w:right="'+margin+'" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>'
  });
 }
