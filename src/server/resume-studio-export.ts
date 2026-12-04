@@ -1,6 +1,6 @@
 import { resumeTemplates, type ResumeTemplate } from '@/lib/resume-studio-templates';
 import { chromium } from 'playwright-core';
-export type ExportResume={title:string;template:ResumeTemplate;sections:{title:string;content:string}[]};
+export type ExportResume={title:string;template:ResumeTemplate;font?:string;sections:{title:string;content:string}[]};
 export function escapeMarkup(value:string) {
  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
 }
