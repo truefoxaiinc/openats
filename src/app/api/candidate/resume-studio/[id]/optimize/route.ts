@@ -6,7 +6,7 @@ import { sameOriginRequest } from '@/server/candidate-auth/validation';
 import { allowCandidateAuthAttempt } from '@/server/candidate-auth/rate-limit';
 import { resumeParserConfig } from '@/server/resume-parse/config';
 import { parseResumeDraft } from '@/server/resume-studio-validation';
-import { optimizeStudioSections } from '@/server/resume-studio-ai';
+import { optimizeStudioSections, buildStudioSections, studioBuildLines } from '@/server/resume-studio-ai';
 export const maxDuration=90;
 export async function POST(request:Request,{params}:{params:Promise<{id:string}>}) {
   const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -16,6 +16,7 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   const {id}=await params;
   const body=await request.json().catch(()=>null);
   if(body?.consent!==true || !Number.isSafeInteger(body?.revision) || body.revision<1 || body.revision>=2147483647) return reply({error:'Consent and saved revision required.'},400);
+  if(body.mode!==undefined&&body.mode!=='analyze'&&body.mode!=='build')return reply({error:'Invalid AI resume mode.'},400);
   const version=await db.candidateResumeDraftVersion.findFirst({where:{draftId:id,revision:body.revision,draft:{candidateAccountId:session.candidateAccount.id,revision:body.revision}}});
   if(!version) return reply({error:'Current saved resume not found.'},404);
   const draft=parseResumeDraft(version);
@@ -33,9 +34,12 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   const indexed=draft.sections.map((section,index)=>({section,index})).filter(({section})=>section.content.trim()&&!/contact|personal|address|phone|email/i.test(section.title));
   if(!indexed.length) return reply({error:'No eligible resume sections.'},400);
   const sections=indexed.map(x=>x.section);
-  if(Buffer.byteLength(JSON.stringify(targetJob?{sections,targetJob}:sections),'utf8')>cfg.maxChars) return reply({error:'Resume exceeds the configured AI input limit.'},413);
+  const lines=body.mode==='build'?studioBuildLines(sections):null;
+  if(lines&&!lines.length)return reply({error:'Add a professional summary or detailed experience/project descriptions before building with AI.'},400);
+  const input=lines?(targetJob?{lines,targetJob}:{lines}):(targetJob?{sections,targetJob}:sections);
+  if(Buffer.byteLength(JSON.stringify(input),'utf8')>cfg.maxChars) return reply({error:'Resume exceeds the configured AI input limit.'},413);
   try {
-    const suggestions=await (targetJob?optimizeStudioSections(cfg,sections,fetch,targetJob):optimizeStudioSections(cfg,sections));
+    const suggestions=body.mode==='build'?await buildStudioSections(cfg,sections,fetch,targetJob):await (targetJob?optimizeStudioSections(cfg,sections,fetch,targetJob):optimizeStudioSections(cfg,sections));
     return reply({revision:version.revision,suggestions:suggestions.map(s=>({...s,index:indexed[s.index].index}))});
   } catch {
     return reply({error:'AI optimization could not produce safe suggestions. Your resume is unchanged.'},502);
