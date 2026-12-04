@@ -26,3 +26,25 @@ export type ResumeTemplate = keyof typeof resumeTemplates;
 export function isResumeTemplate(value:unknown):value is ResumeTemplate {
  return typeof value==='string' && Object.prototype.hasOwnProperty.call(resumeTemplates,value);
 }
+
+ // Legacy template IDs remain readable for previously saved versions.
+export const resumeFontOptions = {
+ 'default':'Original template font',
+ 'noto-sans':'Noto Sans',
+ 'noto-serif':'Noto Serif',
+ 'liberation-sans':'Liberation Sans',
+ 'liberation-serif':'Liberation Serif',
+ 'liberation-mono':'Liberation Mono',
+} as const;
+export type ResumeFont = keyof typeof resumeFontOptions;
+export const defaultResumeTemplate: OriginalResumeTemplate = 'original-2';
+export function decodeResumeStyle(value: unknown): {template:ResumeTemplate;font:ResumeFont}|null {
+ if(typeof value!=='string') return null;
+ const [template,font='default',...extra]=value.split(':');
+ if(extra.length || !isResumeTemplate(template) || !Object.prototype.hasOwnProperty.call(resumeFontOptions,font)) return null;
+ if(font!=='default' && !isOriginalResumeTemplate(template)) return null;
+ return {template,font:font as ResumeFont};
+}
+export function encodeResumeStyle(template:ResumeTemplate,font:ResumeFont) {
+ return font==='default'?template:template+':'+font;
+}
