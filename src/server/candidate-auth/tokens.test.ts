@@ -27,11 +27,9 @@ describe('candidate authentication tokens', () => {
     else process.env.CANDIDATE_EMAIL_VERIFICATION_TTL_MINUTES = original;
   });
 
-  it('defaults candidate sessions to 30 days', () => {
-    const original = process.env.CANDIDATE_SESSION_TTL_DAYS;
-    delete process.env.CANDIDATE_SESSION_TTL_DAYS;
-    const before = Date.now();
-    expect(sessionExpiry().getTime()).toBeGreaterThanOrEqual(before + 30 * 86_400_000);
-    if (original !== undefined) process.env.CANDIDATE_SESSION_TTL_DAYS = original;
+  it('defaults candidate sessions to seven days or 30 with remember me', () => {
+    const now = new Date(0);
+    expect(sessionExpiry(false, now).getTime()).toBe(7 * 86_400_000);
+    expect(sessionExpiry(true, now).getTime()).toBe(30 * 86_400_000);
   });
 });
