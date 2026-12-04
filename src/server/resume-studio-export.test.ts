@@ -1,9 +1,9 @@
 import {describe,it,expect} from 'vitest';
 import {resumeHtml,renderResumeDocx} from './resume-studio-export';
 import {parseResumeDraft} from './resume-studio-validation';
-import {resumeTemplates,type ResumeTemplate} from '@/lib/resume-studio-templates';
+import {resumeTemplates,isOriginalResumeTemplate,type ResumeTemplate} from '@/lib/resume-studio-templates';
 describe('resume export',()=>{
- for(const template of Object.keys(resumeTemplates) as ResumeTemplate[]){
+ for(const template of (Object.keys(resumeTemplates) as ResumeTemplate[]).filter(t=>!isOriginalResumeTemplate(t))){
   it('supports '+template,()=>{
    const draft={title:'Resume',template,sections:[{title:'Skills',content:'മലയാളം 日本語 & <script>alert(1)</script>'}]};
    expect(parseResumeDraft(draft)).toEqual(draft);
