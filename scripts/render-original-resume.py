@@ -32,6 +32,12 @@ def paragraph(text, style="Normal", prototype=None, color=None, shade=None):
                     pp.append(copy.deepcopy(item))
     if pp.find(q("pStyle")) is None:
         pp.insert(0, node("pStyle", val=style))
+    # Keep headings with the following paragraph, not an entire long body.
+    for tag in ("keepNext","keepLines","pageBreakBefore","bidi"):
+        old=pp.find(q(tag))
+        if old is not None:
+            pp.remove(old)
+        add(pp,tag,val="0")
     r = add(p, "r")
     rp = None
     if prototype is not None:
@@ -39,6 +45,18 @@ def paragraph(text, style="Normal", prototype=None, color=None, shade=None):
         if old is not None:
             rp = copy.deepcopy(old)
             r.append(rp)
+    if rp is None:
+        rp=add(r,"rPr")
+    # Source heading styles may use all-caps and expanded tracking; keep
+    # candidate names and job titles readable and preserve the actual text.
+    for tag in ("caps","smallCaps","spacing","rtl","fitText"):
+        old=rp.find(q(tag))
+        if old is not None:
+            rp.remove(old)
+    add(rp,"caps",val="0")
+    add(rp,"smallCaps",val="0")
+    add(rp,"spacing",val="0")
+    add(rp,"rtl",val="0")
     if shade:
         if rp is None:
             rp=add(r,"rPr")
@@ -65,6 +83,7 @@ def table(widths, columns, fill=None):
     tbl=node("tbl")
     pr=add(tbl,"tblPr")
     add(pr,"tblW",w=sum(widths),type="dxa")
+    add(pr,"bidiVisual",val="0")
     add(pr,"tblLayout",type="fixed")
     mar=add(pr,"tblCellMar")
     for side in ("top","bottom","left","right"):
@@ -93,6 +112,13 @@ def source_table(source, rows, sidebar_fill=None):
         old=source.find(q(tag))
         if old is not None:
             result.append(copy.deepcopy(old))
+    pr=result.find(q("tblPr"))
+    if pr is not None:
+        direction=pr.find(q("bidiVisual"))
+        if direction is None:
+            direction=add(pr,"bidiVisual",val="0")
+        else:
+            direction.set(q("val"),"0")
     originals=source.findall(q("tr"))
     for index,columns in rows:
         row=add(result,"tr")
@@ -108,6 +134,10 @@ def source_table(source, rows, sidebar_fill=None):
                     if child.tag==q("shd"):
                         pr.remove(child)
                 add(pr,"shd",val="clear",fill=sidebar_fill)
+            direction=pr.find(q("textDirection"))
+            if direction is not None:
+                pr.remove(direction)
+            add(pr,"textDirection",val="lrTb")
             cell.append(pr)
             cell.extend(content or [paragraph("")])
     return result
@@ -126,8 +156,8 @@ def section_rule(p, color, heading=False):
         if old is not None:
             pp.remove(old)
     if heading:
-        property_element(pp,"keepNext")
-        property_element(pp,"keepLines")
+        property_element(pp,"keepNext").set(q("val"),"1")
+        property_element(pp,"keepLines").set(q("val"),"1")
     border=add(pp,"pBdr")
     add(border,"bottom",val="single",sz=6 if heading else 4,space=3,color=color)
     add(pp,"spacing",before=120 if heading else 0,after=100 if heading else 140,line=240,lineRule="auto")
@@ -146,10 +176,10 @@ def section_rule(p, color, heading=False):
             add(props,"szCs",val=24)
     return p
 
-def flow_columns(source, columns, fill=None):
+def flow_columns(source, columns, fill=None, row_index=0, sidebar_index=0):
     # A single flow row uses the source grid/span widths without a vertical
     # merge across several pages. LibreOffice can split the row across pages.
-    tbl=source_table(source,[(0,columns)])
+    tbl=source_table(source,[(row_index,columns)])
     pr=property_element(tbl,"tblPr")
     layout=property_element(pr,"tblLayout")
     layout.set(q("type"),"fixed")
@@ -163,9 +193,9 @@ def flow_columns(source, columns, fill=None):
             old=cp.find(q(tag))
             if old is not None:
                 cp.remove(old)
-        if fill and i==0:
+        if fill and i==sidebar_index:
             add(cp,"shd",val="clear",fill=fill)
-        if i==0:
+        if i==sidebar_index:
             borders=property_element(cp,"tcBorders")
             old=borders.find(q("right"))
             if old is not None:
@@ -277,7 +307,9 @@ def build(draft, source, output):
             if summary:
                 body.append(source_table(tables[1],[(0,[heading(summary)]),(2,[finish(contents(summary))])]))
             if exp or edu:
-                body.append(source_table(tables[2],[(0,[heading(exp),[],heading(edu)]),(2,[finish(contents(exp,entries=True)),[],finish(contents(edu,entries=True))])]))
+                # Both column headings and bodies flow in the same row.
+                # Separate header rows can be orphaned by a long experience.
+                body.append(flow_columns(tables[2],[block(exp,entries=True),[],block(edu,entries=True)],row_index=2))
             if skills:
                 # Preserve source three-column skills grid without inventing items.
                 items=[line.strip() for line in skills["content"].replace("\n",",").split(",") if line.strip()]
@@ -297,10 +329,7 @@ def build(draft, source, output):
             for s in pending:
                 main.extend(block(s))
             pending=[]
-            body.append(source_table(tables[0],[
-                (0,[[],sidebar,[],block(summary)]),
-                (1,[[],education,[],main]),
-            ]))
+            body.append(flow_columns(tables[0],[[],sidebar+education,[],block(summary)+main],row_index=1,sidebar_index=1))
         elif template=="original-3":
             sidebar=block(take("Objective"))
             if contacts:
