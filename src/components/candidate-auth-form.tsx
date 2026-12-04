@@ -46,11 +46,19 @@ export function CandidateAuthForm({ mode, token = '', errorMessage = '' }: { mod
     try {
       const response = await fetch(item.endpoint, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        cache: 'no-store',
+        redirect: 'error',
         body: JSON.stringify(payload),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? 'Something went wrong. Please try again.');
+      const contentType = response.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('Authentication server returned an unexpected response (HTTP '+response.status+'). Please try again or contact support.');
+      }
+      const result = await response.json().catch(() => null);
+      if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Invalid authentication response. Please try again.');
+      if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Something went wrong. Please try again.');
+      if (mode === 'login' && result.ok !== true) throw new Error('Sign-in was not confirmed. Please try again.');
       if (mode === 'login') {
         router.replace('/candidate/dashboard');
         router.refresh();
