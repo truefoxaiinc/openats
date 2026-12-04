@@ -34,13 +34,13 @@ export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];target
     }catch(e){setMessage(e instanceof Error?e.message:'Export failed.');}finally{setBusy(false);}
   }
   const [consent,setConsent] = useState(false);
-  async function optimize() {
+  async function optimize(mode:'analyze'|'build'='analyze') {
     if(!active || dirty || !consent || loadedRevision!==active.revision) return;
     setBusy(true);setMessage('');setSuggestions([]);
     try {
-      const data=await api('/api/candidate/resume-studio/'+encodeURIComponent(active.id)+'/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:active.revision,consent:true,jobId:targetJob?.id})});
+      const data=await api('/api/candidate/resume-studio/'+encodeURIComponent(active.id)+'/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:active.revision,consent:true,mode,jobId:targetJob?.id})});
       setSuggestions(data.suggestions.map((s:{index:number;original:string;suggested:string;advice:string})=>({...s,sectionId:sections[s.index]?.id})).filter((s:{sectionId:number;original:string})=>sections.some(row=>row.id===s.sectionId&&row.content===s.original)));
-      setMessage(data.suggestions.length?'Review AI suggestions before saving.':'No improvements suggested.');
+      setMessage(data.suggestions.length?(mode==='build'?'AI draft ready. Review the proposed changes before applying.':'Review AI suggestions before saving.'):'No improvements suggested.');
     } catch(e){setMessage(e instanceof Error?e.message:'AI optimization failed.');} finally{setBusy(false);setConsent(false);}
   }
   async function api(url:string, options?:RequestInit) {
@@ -122,10 +122,12 @@ export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];target
       </div>
     </section>
     <section className="mb-4 space-y-3 rounded-card border border-line bg-surface p-4">
-      <h2 className="font-semibold text-ink">AI resume analysis</h2>{targetJob&&<p className="text-sm text-ink-2">Target role: {targetJob.title}. Analysis includes the public job description.</p>}
-      <p className="text-sm text-ink-2">Save your latest resume before analysis. AI can reorganize existing lines and suggest improvements; verify every change. Contact sections are excluded by title, but other sections may contain personal information.</p>
-      <label className="flex items-start gap-2 text-sm text-ink-2"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I agree to send eligible saved resume sections to the configured AI provider for this analysis.</label>
+      <h2 className="font-semibold text-ink">AI resume builder &amp; analysis</h2>{targetJob&&<p className="text-sm text-ink-2">Target role: {targetJob.title}. Analysis includes the public job description.</p>}
+      <p className="text-sm text-ink-2">Save your latest resume first. Analyze provides source-based suggestions. Build with AI rewrites eligible summary, experience and project descriptions into professional wording. Verify every claim before applying; AI can make mistakes. Contact sections are excluded by title, but other sections may contain personal information.</p>
+      <label className="flex items-start gap-2 text-sm text-ink-2"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I agree to send eligible saved resume sections to the configured AI provider for this analysis or AI build.</label>
       <button type="button" disabled={!active||dirty||!consent||busy||loadedRevision!==active.revision} onClick={()=>void optimize()} className="rounded-field border border-line px-4 py-2 text-sm font-medium text-ink disabled:opacity-40">{busy?'Working…':'Analyze saved resume'}</button>
+      <button type="button" disabled={!active||dirty||!consent||busy||loadedRevision!==active.revision} onClick={()=>void optimize('build')} className="ml-2 rounded-field border border-line bg-canvas px-4 py-2 text-sm font-medium text-ink disabled:opacity-40">Build resume with AI</button>
+      {!!suggestions.length&&<div className="flex flex-wrap items-center gap-2"><p className="text-sm text-ink-2">Review the original and proposed content below. Applying changes updates only your unsaved draft.</p><button type="button" disabled={suggestions.some(s=>!s.suggested.trim()||!sections.some(row=>row.id===s.sectionId&&row.content===s.original))} onClick={()=>{if(!window.confirm('Have you reviewed every proposed change and verified all facts?'))return;setSections(rows=>rows.map(row=>{const s=suggestions.find(item=>item.sectionId===row.id&&item.original===row.content);return s?{...row,content:s.suggested}:row;}));setSuggestions([]);setDirty(true);setPdfPreview('');setMessage('AI changes applied. Save the resume to create a new version.');}} className="rounded-field border border-line px-3 py-2 text-sm font-medium text-ink disabled:opacity-40">Apply all reviewed changes</button><button type="button" onClick={()=>setSuggestions([])} className="rounded-field border border-line px-3 py-2 text-sm text-ink">Discard suggestions</button></div>
       {suggestions.map(s=>{
         const row=sections.find(row=>row.id===s.sectionId);
         const stale=!row||row.content!==s.original;
