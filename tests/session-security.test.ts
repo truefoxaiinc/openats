@@ -18,6 +18,30 @@ describe.skipIf(!hasDb)('session security',()=>{
   await db.user.update({where:{id:admin.id},data:{deactivatedAt:new Date()}});
   expect(await validateRecruiterIdentity(admin.id,org.id)).toBeNull();
  });
+ it('enforces candidate absolute and idle limits and touches only active sessions',async()=>{
+  jar.clear();
+  const account=await db.candidateAccount.create({data:{email:randomUUID()+'@example.test',name:'Session policy test'}});
+  await createCandidateSession(account.id);
+  const current=(await getCandidateSession())!;
+  const where={id:current.id};
+  const row=(await db.candidateSession.findUnique({where}))!;
+  expect(row.expiresAt.getTime()-row.createdAt.getTime()).toBe(7*86_400_000);
+  expect((await db.candidateSession.findUnique({where}))!.lastSeenAt).toEqual(row.lastSeenAt);
+  await db.candidateSession.update({where,data:{lastSeenAt:new Date(Date.now()-120_000)}});
+  expect(await getCandidateSession()).not.toBeNull();
+  const touched=(await db.candidateSession.findUnique({where}))!;
+  expect(touched.lastSeenAt.getTime()).toBeGreaterThan(Date.now()-60_000);
+  expect(touched.expiresAt).toEqual(row.expiresAt);
+  await db.candidateSession.update({where,data:{lastSeenAt:new Date(Date.now()-25*3600_000)}});
+  expect(await getCandidateSession()).toBeNull();
+  await createCandidateSession(account.id,true);
+  const remembered=(await getCandidateSession())!;
+  const long=(await db.candidateSession.findUnique({where:{id:remembered.id}}))!;
+  expect(long.expiresAt.getTime()-long.createdAt.getTime()).toBe(30*86_400_000);
+  await db.candidateSession.update({where:{id:long.id},data:{expiresAt:new Date(Date.now()-1000)}});
+  expect(await getCandidateSession()).toBeNull();
+  jar.clear();
+ });
  it('rejects replay of replaced and logged-out candidate tokens',async()=>{
   jar.clear();
   const account=await db.candidateAccount.create({data:{email:randomUUID()+'@example.test',name:'Session test'}});
