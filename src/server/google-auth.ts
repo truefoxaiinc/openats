@@ -50,6 +50,7 @@ export type PendingGoogle = {
   name: string;
   /** Where to land after signing in (a path on this site). */
   returnTo: string;
+  rememberMe?: boolean;
 };
 
 /** The pending identity as Google verified it (it was sealed only once verified). */
@@ -60,6 +61,25 @@ export function pendingIdentity(pending: PendingGoogle): GoogleIdentity {
 const PENDING_COOKIE = 'source.google-pending';
 const PENDING_SALT = 'source.google-pending'; // never the session cookie's salt
 const PENDING_MAX_AGE = 10 * 60;
+const REMEMBER_COOKIE = 'source.google-remember';
+
+// This sealed, short-lived preference is consumed only after OAuth validation.
+export async function writeGoogleRememberIntent(remember: boolean): Promise<void> {
+  const jar = await cookies();
+  if (!remember) { jar.delete(REMEMBER_COOKIE); return; }
+  const token = await encode({ token: { rememberMe: true }, secret: secret(), salt: REMEMBER_COOKIE, maxAge: PENDING_MAX_AGE });
+  const { https } = await requestOrigin();
+  jar.set(REMEMBER_COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production' || https, sameSite: 'lax', path: '/', maxAge: PENDING_MAX_AGE });
+}
+
+async function consumeGoogleRememberIntent(): Promise<boolean> {
+  const jar = await cookies();
+  const token = jar.get(REMEMBER_COOKIE)?.value;
+  if (!token) return false;
+  jar.delete(REMEMBER_COOKIE);
+  try { return (await decode({ token, secret: secret(), salt: REMEMBER_COOKIE }))?.rememberMe === true; }
+  catch { return false; }
+}
 
 /** Everyone this Google account could be: same address, or already bound to it. */
 export async function loadAccountCandidates(identity: Pick<GoogleIdentity, 'sub' | 'email'>): Promise<AccountCandidate[]> {
@@ -123,6 +143,7 @@ export function loginErrorPath(reason: RefusalReason | 'expired'): string {
 export async function googleSignInCallback(user: Record<string, unknown>, profile: unknown): Promise<true | string> {
   const identity = googleIdentityFrom(profile);
   if (!identity) return loginErrorPath('unverified');
+  const rememberMe = await consumeGoogleRememberIntent();
   const { resolution } = await resolveGoogle(identity);
 
   switch (resolution.kind) {
@@ -132,7 +153,7 @@ export async function googleSignInCallback(user: Record<string, unknown>, profil
       const signedIn = await completeGoogleSignIn(identity, resolution.userId);
       if (!signedIn) return loginErrorPath('account-mismatch');
       for (const key of Object.keys(user)) delete user[key];
-      Object.assign(user, signedIn);
+      Object.assign(user, signedIn, { rememberMe });
       return true;
     }
     case 'choose-workspace':
@@ -144,6 +165,7 @@ export async function googleSignInCallback(user: Record<string, unknown>, profil
         hd: identity.hd,
         name: typeof p.name === 'string' ? p.name.trim().slice(0, 200) : '',
         returnTo: await nextAuthReturnTo(),
+        rememberMe,
       });
       return resolution.kind === 'choose-workspace' ? '/login/workspace' : '/signup/finish';
     }
@@ -154,7 +176,7 @@ export async function googleSignInCallback(user: Record<string, unknown>, profil
  * The google-continue provider's authorize: sign in as the only match, or as
  * the workspace the person picked, re-checked against the database now.
  */
-export async function authorizeGoogleContinue(chosenUserId: unknown): Promise<SessionUser | null> {
+export async function authorizeGoogleContinue(chosenUserId: unknown): Promise<(SessionUser & { rememberMe?: boolean }) | null> {
   const pending = await readPendingGoogle();
   if (!pending) return null;
   const identity = pendingIdentity(pending);
@@ -163,7 +185,7 @@ export async function authorizeGoogleContinue(chosenUserId: unknown): Promise<Se
   if (!userId) return null;
   const user = await completeGoogleSignIn(identity, userId);
   if (user) await clearPendingGoogle();
-  return user;
+  return user ? { ...user, rememberMe: pending.rememberMe === true } : null;
 }
 
 /** The workspaces to offer on /login/workspace (one, if the others went away). */
@@ -206,6 +228,7 @@ export async function readPendingGoogle(): Promise<PendingGoogle | null> {
       hd: typeof payload.hd === 'string' && payload.hd ? payload.hd : null,
       name: typeof payload.name === 'string' ? payload.name : '',
       returnTo: safeRedirectPath(payload.returnTo),
+      ...(payload.rememberMe === true ? { rememberMe: true } : {}),
     };
   } catch {
     return null; // expired, tampered with, or sealed with another secret

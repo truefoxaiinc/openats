@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { sessionLifetime } from '@/server/session-policy';
 
 export function createOpaqueToken(bytes = 32): string {
   return randomBytes(bytes).toString('base64url');
@@ -14,8 +15,6 @@ export function tokenExpiry(envName: string, fallbackMinutes: number): Date {
   return new Date(Date.now() + minutes * 60_000);
 }
 
-export function sessionExpiry(): Date {
-  const configured = Number(process.env.CANDIDATE_SESSION_TTL_DAYS);
-  const days = Number.isFinite(configured) && configured > 0 ? Math.min(configured, 365) : 30;
-  return new Date(Date.now() + days * 86_400_000);
+export function sessionExpiry(remember = false, now = new Date()): Date {
+  return sessionLifetime('candidate', remember, now);
 }

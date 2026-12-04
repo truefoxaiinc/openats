@@ -10,7 +10,7 @@ function equalSecret(a: string, b: string): boolean {
 }
 
 function clearOAuthCookies(response: NextResponse) {
-  for (const name of ['openats.candidate-oauth-state', 'openats.candidate-oauth-verifier', 'openats.candidate-oauth-nonce']) {
+  for (const name of ['openats.candidate-oauth-state', 'openats.candidate-oauth-verifier', 'openats.candidate-oauth-nonce', 'openats.candidate-oauth-remember']) {
     response.cookies.delete(name);
   }
   return response;
@@ -67,6 +67,7 @@ export async function GET(request: NextRequest) {
     ) return fail(request, 'google-invalid-identity');
 
     const outcome = await signInCandidateWithGoogle({
+      rememberMe: request.cookies.get('openats.candidate-oauth-remember')?.value === '1',
       sub: info.sub,
       email: info.email.trim().toLowerCase(),
       name: typeof info.name === 'string' ? info.name.trim().slice(0, 120) : '',

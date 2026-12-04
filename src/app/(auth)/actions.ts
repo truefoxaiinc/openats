@@ -12,6 +12,7 @@ import {
   googleAuthEnabled,
   loginErrorPath,
   readPendingGoogle,
+  writeGoogleRememberIntent,
 } from '@/server/google-auth';
 import { createWorkspace, EmailTakenError } from '@/server/workspace';
 import { SIGNUP_KIND_COOKIE } from '@/lib/signup-kind';
@@ -50,6 +51,7 @@ export async function login(_prev: AuthFormState, formData: FormData): Promise<A
     await signIn('credentials', {
       email,
       password: String(formData.get('password') ?? ''),
+      rememberMe: formData.get('rememberMe') === 'on' ? 'true' : 'false',
       redirectTo: safeRedirectPath(formData.get('callbackUrl')),
     });
   } catch (error) {
@@ -85,6 +87,7 @@ export async function googleSignIn(formData: FormData): Promise<void> {
   } else {
     jar.delete(SIGNUP_KIND_COOKIE);
   }
+  await writeGoogleRememberIntent(formData.get('rememberMe') === 'on');
   await signIn('google', { redirectTo: safeRedirectPath(formData.get('callbackUrl')) });
 }
 

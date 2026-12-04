@@ -20,12 +20,14 @@ export function AuthForm({
   fields,
   submitLabel,
   hidden,
+  rememberMe = false,
 }: {
   action: (prev: AuthFormState, formData: FormData) => Promise<AuthFormState>;
   fields: Field[];
   submitLabel: string;
   /** Carried along with the fields (e.g. where to go after signing in). */
   hidden?: Record<string, string>;
+  rememberMe?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const [fieldsRef, shake] = useShake();
@@ -58,6 +60,7 @@ export function AuthForm({
         ))}
       </div>
 
+      {rememberMe && <label className="flex items-start gap-2 text-sm text-ink-2"><input type="checkbox" name="rememberMe" className="mt-1"/><span>Remember me on this device (up to 30 days; inactivity timeout still applies)</span></label>}
       {state?.error ? (
         <p
           role="alert"

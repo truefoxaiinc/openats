@@ -14,6 +14,7 @@ declare module 'next-auth' {
   }
 
   interface User {
+    rememberMe?: boolean;
     orgId?: string;
     accessRole?: AccessRole | string;
     orgName?: string;
