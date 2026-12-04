@@ -27,17 +27,35 @@ describe.skipIf(process.env.RESUME_PDF_SMOKE!=='1')('original resume PDF renderi
         await writeFile(filename,pdf);
         const text=execFileSync('pdftotext',[filename,'-'],{encoding:'utf8',timeout:10000});
         for(const marker of ['Regression','Candidate','SidebarContact','SummaryContent','ExperienceContent','EducationContent','SkillsContent','ProjectContent','CertificationContent','LanguageContent']){
-          expect(text).toContain(marker);
+          expect(text.toLowerCase()).toContain(marker.toLowerCase());
         }
+        expect(text).toMatch(/Experience detail 55\b/i);
         const bbox=execFileSync('pdftotext',['-bbox',filename,'-'],{encoding:'utf8',timeout:10000});
         expect(bbox).toMatch(/<page width="612(?:\.0+)?" height="792(?:\.0+)?"/);
-        if(template==='original-3'||template==='original-6'){
-          function x(word:string){
-            const match=bbox.match(new RegExp('<word xMin="([0-9.]+)"[^>]*>'+word+'</word>'));
-            expect(match,'Missing word '+word).not.toBeNull();
-            return Number(match![1]);
+        function x(word:string){
+          const match=bbox.match(new RegExp('<word xMin="([0-9.]+)"[^>]*>'+word+'</word>','i'));
+          expect(match,'Missing word '+word).not.toBeNull();
+          return Number(match![1]);
+        }
+        // Assert physical placement, not merely the XML cell order:
+        // template 2 has experience on the left and education on the right.
+        if(template==='original-2'){
+          expect(x('EducationContent')-x('ExperienceContent')).toBeGreaterThan(70);
+          expect(x('SidebarContact')-x('Regression')).toBeGreaterThan(70);
+        }
+        // Templates 3 and 4 have contact/education/skills on the left,
+        // while experience, summary and extra sections are on the right.
+        if(template==='original-3'||template==='original-4'||template==='original-6'){
+          for(const word of ['SummaryContent','ExperienceContent','ProjectContent','CertificationContent','LanguageContent']){
+            expect(x(word)-x('SidebarContact'),template+' '+word).toBeGreaterThan(70);
           }
-          expect(x('SummaryContent')-x('SidebarContact')).toBeGreaterThan(70);
+          if(template==='original-6'){
+            expect(x('EducationContent')-x('SidebarContact')).toBeGreaterThan(70);
+            expect(x('SkillsContent')-x('SidebarContact')).toBeGreaterThan(70);
+          } else {
+            expect(x('ExperienceContent')-x('EducationContent')).toBeGreaterThan(70);
+            expect(x('ExperienceContent')-x('SkillsContent')).toBeGreaterThan(70);
+          }
         }
       } finally {
         await rm(dir,{recursive:true,force:true});
