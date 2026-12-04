@@ -1,6 +1,6 @@
 """Render candidate data using styles and page geometry from trusted source DOCX files.
 
-Only style/font/theme parts are copied. All body text and tables are rebuilt;
+Source paragraph formatting, table grids and cell borders are reused. Body text is rebuilt;
 sample text, pictures, comments, hyperlinks, headers and metadata are not copied.
 """
 import copy
@@ -27,19 +27,24 @@ def paragraph(text, style="Normal", prototype=None, color=None, shade=None):
         old = prototype.find(q("pPr"))
         if old is not None:
             for item in old:
-                if item.tag in {q(k) for k in ("pStyle","jc","spacing","ind","keepNext","keepLines","pBdr")}:
+                if item.tag in {q(k) for k in ("pStyle","jc","spacing","ind","keepNext","keepLines","pBdr","tabs","shd","widowControl")}:
                     pp.append(copy.deepcopy(item))
     if pp.find(q("pStyle")) is None:
         pp.insert(0, node("pStyle", val=style))
-    if shade:
-        add(pp,"shd",val="clear",fill=shade)
     r = add(p, "r")
     rp = None
     if prototype is not None:
-        old = prototype.find("./"+q("r")+"/"+q("rPr"))
+        old = next((r.find(q("rPr")) for r in prototype.iter(q("r")) if r.find(q("rPr")) is not None and r.find(q("t")) is not None),None)
         if old is not None:
             rp = copy.deepcopy(old)
             r.append(rp)
+    if shade:
+        if rp is None:
+            rp=add(r,"rPr")
+        for old in list(rp):
+            if old.tag==q("shd"):
+                rp.remove(old)
+        add(rp,"shd",val="clear",fill=shade)
     if color:
         if rp is None:
             rp = add(r, "rPr")
@@ -77,6 +82,35 @@ def table(widths, columns, fill=None):
         tc.extend(items or [paragraph("")])
     return tbl
 
+def source_table(source, rows, sidebar_fill=None):
+    """Copy only source layout properties, never the sample paragraphs or shapes.
+    rows contains (source row index, candidate paragraphs per physical cell).
+    Preserve grid spans, vertical merges and actual divider borders.
+    """
+    result=node("tbl")
+    for tag in ("tblPr","tblGrid"):
+        old=source.find(q(tag))
+        if old is not None:
+            result.append(copy.deepcopy(old))
+    originals=source.findall(q("tr"))
+    for index,columns in rows:
+        row=add(result,"tr")
+        cells=originals[index].findall(q("tc"))
+        if len(cells)!=len(columns):
+            raise ValueError("Unexpected template cell layout")
+        for i,(old,content) in enumerate(zip(cells,columns)):
+            cell=add(row,"tc")
+            props=old.find(q("tcPr"))
+            pr=copy.deepcopy(props) if props is not None else node("tcPr")
+            if sidebar_fill and i==0:
+                for child in list(pr):
+                    if child.tag==q("shd"):
+                        pr.remove(child)
+                add(pr,"shd",val="clear",fill=sidebar_fill)
+            cell.append(pr)
+            cell.extend(content or [paragraph("")])
+    return result
+
 def build(draft, source, output):
     template=draft["template"]
     with zipfile.ZipFile(source) as z:
@@ -93,17 +127,37 @@ def build(draft, source, output):
             raise ValueError("Missing page geometry")
         width=int(size.get(q("w")))-int(margins.get(q("left")))-int(margins.get(q("right")))
         original_paragraphs=original.findall(q("p"))
+        tables=original.findall(q("tbl"))
+        prototypes={}
+        for p in original.iter(q("p")):
+            pr=p.find(q("pPr"))
+            st=pr.find(q("pStyle")) if pr is not None else None
+            style=st.get(q("val")) if st is not None else "Normal"
+            if any(t.text and t.text.strip() for t in p.iter(q("t"))):
+                prototypes.setdefault(style,p)
         pending=[s for s in draft["sections"] if s["content"].strip()]
         def take(title):
             for i,s in enumerate(pending):
                 if s["title"].strip().casefold()==title.casefold():
                     return pending.pop(i)
             return None
-        def block(s, heading="Heading1", body="Normal", color=None):
-            if s is None:
+        def para(text,style="Normal",color=None,shade=None):
+            return paragraph(text,style,prototype=prototypes.get(style),color=color,shade=shade)
+        def heading(s,style="Heading1",color=None):
+            return [para(s["title"],style,color,"D2EEFF" if template=="original-2" else None)] if s else []
+        def contents(s,style="Normal",color=None,entries=False):
+            if not s:
                 return []
-            return [paragraph(s["title"],heading,color=color,shade="D2EEFF" if template=="original-2" else None)]+[
-                paragraph(line,body,color=color) for line in s["content"].split("\n")]
+            result=[]
+            for group in s["content"].split("\n\n"):
+                for i,line in enumerate(group.split("\n")):
+                    selected=("Heading2" if i==0 else "Heading3" if i==1 else style) if entries else style
+                    result.append(para(line,selected,color))
+                if entries:
+                    result.append(paragraph(""))
+            return result
+        def block(s,style="Heading1",body_style="Normal",color=None,entries=False):
+            return heading(s,style,color)+contents(s,body_style,color,entries)
         contact=take("Contact information")
         lines=contact["content"].split("\n") if contact else []
         name=lines[0] if lines else ""
@@ -119,48 +173,100 @@ def build(draft, source, output):
                 body.append(paragraph(name,prototype=original_paragraphs[0]))
             if contacts:
                 body.append(paragraph(" | ".join(contacts),prototype=original_paragraphs[2]))
-            body.extend(block(summary)+block(skills)+block(exp))
+            # The source heading has a direct paragraph border, not just a named style.
+            # Preserve that source border for every section.
+            def single(s,entries=False):
+                if not s:
+                    return []
+                result=[paragraph(s["title"],"Heading1",prototype=original_paragraphs[3])]
+                for group in s["content"].split("\n\n"):
+                    for i,line in enumerate(group.split("\n")):
+                        proto=original_paragraphs[15 if i==0 else 16] if entries and i<2 else original_paragraphs[4]
+                        result.append(paragraph(line,prototype=proto))
+                return result
+            body.extend(single(summary)+single(skills)+single(exp,True))
             for s in pending[:]:
                 if s["title"].casefold() in ("projects","certifications"):
-                    body.extend(block(s))
+                    body.extend(single(s,s["title"].casefold()=="projects"))
                     pending.remove(s)
-            body.extend(block(edu))
+            body.extend(single(edu,True))
+            for s in pending:
+                body.extend(single(s))
+            pending=[]
         elif template=="original-2":
-            body.append(table([6750,3330],[[paragraph(name,"Title")] if name else [],[paragraph(line) for line in contacts]]))
-            body.extend(block(summary))
+            # Source header has merged rows; keep its two-column widths and
+            # right aligned contact fields while allowing variable contact count.
+            header=table([6750,3330],[[para(name,"Title")] if name else [],
+                [paragraph(line,prototype=next((p for p in tables[0].iter(q("p")) if any(t.text and t.text.strip() for t in p.iter(q("t"))) and p.find("./"+q("pPr")+"/"+q("jc")) is not None),None)) for line in contacts]])
+            body.append(header)
+            if summary:
+                body.append(source_table(tables[1],[(0,[heading(summary)]),(2,[contents(summary)])]))
             if exp or edu:
-                body.append(table([4320,1530,4230],[block(exp),[],block(edu)]))
-            body.extend(block(skills))
-        elif template in ("original-3","original-4","original-6"):
-            dark=template=="original-6"
-            color="FFFFFF" if dark else None
-            side_heading="Heading1Alt" if dark else "Heading1"
-            side_body="Whitetext" if dark else "Normal"
-            sidebar=[]
-            if template=="original-3":
-                sidebar.extend(block(take("Objective")))
-            if dark and name:
-                sidebar.append(paragraph("".join(part[0] for part in name.split()[:2]),"Title",color="D14140",shade="FFFFFF"))
-            if contacts:
-                sidebar.append(paragraph("Contact",side_heading,color=color))
-                sidebar.extend(paragraph(line,side_body,color=color) for line in contacts)
-            if not dark:
-                sidebar.extend(block(edu,side_heading,side_body,color)+block(skills,side_heading,side_body,color))
-                edu=skills=None
-            main=[]
+                body.append(source_table(tables[2],[(0,[heading(exp),[],heading(edu)]),(2,[contents(exp,entries=True),[],contents(edu,entries=True)])]))
+            if skills:
+                # Preserve source three-column skills grid without inventing items.
+                items=[line.strip() for line in skills["content"].replace("\n",",").split(",") if line.strip()]
+                cols=[[],[],[]]
+                for i,item in enumerate(items):
+                    cols[i%3].append(para(item,"ListBullet"))
+                body.append(source_table(tables[3],[(0,[heading(skills)]),(2,cols)]))
+            for s in pending:
+                body.append(source_table(tables[4],[(0,[heading(s)]),(2,[contents(s)])]))
+            pending=[]
+        elif template=="original-4":
             if name:
-                if template=="original-4":
-                    body.append(table([width],[[paragraph(name,"Title")]],fill="E5D3C3"))
-                else:
-                    main.append(paragraph(name,"Subtitle" if dark else "Title"))
-            main.extend(block(summary)+block(exp)+block(edu)+block(skills))
+                body.append(table([width],[[para(name,"Title")]],fill="E5D3C3"))
+            sidebar=([para("Contact","Heading1")]+[paragraph(line) for line in contacts]) if contacts else []
+            education=block(edu,entries=True)+block(skills)+block(take("Interests"))
+            main=block(exp,entries=True)
             for s in pending:
                 main.extend(block(s))
             pending=[]
-            widths={"original-3":[3692,737,6371],"original-4":[3294,432,6354],"original-6":[2497,867,7436]}[template]
-            # Normalize widths to the original page's printable width.
-            widths[-1]=width-sum(widths[:-1])
-            body.append(table(widths,[sidebar,[],main],fill="D14140" if dark else "D3CCF8" if template=="original-3" else None))
+            body.append(source_table(tables[0],[
+                (0,[[],sidebar,[],block(summary)]),
+                (1,[[],education,[],main]),
+            ]))
+        elif template=="original-3":
+            objective=block(take("Objective"))
+            sidebar=([para("Contact","Heading1")]+[paragraph(line) for line in contacts]) if contacts else []
+            sidebar+=block(edu,entries=True)+block(skills)
+            main=([para(name,"Title")] if name else [])+contents(summary)
+            # Reuse the source profile/experience divider and inter-entry rows.
+            groups=exp["content"].split("\n\n") if exp else []
+            def entry(group):
+                return contents({"title":"","content":group},entries=True)
+            first=heading(exp)+(entry(groups[0]) if groups else [])
+            rest=entry("\n\n".join(groups[1:])) if len(groups)>1 else []
+            for s in pending:
+                rest.extend(block(s))
+            pending=[]
+            rows=[(0,[objective,[],main]),(1,[[],[],[]]),(2,[sidebar,[],[]]),(3,[[],[],first])]
+            if rest:
+                rows.extend([(4,[[],[],[],[]]),(5,[[],[],[]]),(6,[[],[],rest])])
+            body.append(source_table(tables[0],rows,"D3CCF8"))
+        elif template=="original-6":
+            initials="".join(part[0] for part in name.split()[:2])
+            sidebar=([para("Contact","Heading1Alt","FFFFFF")]+[para(line,"Whitetext","FFFFFF") for line in contacts]) if contacts else []
+            extra=[]
+            for s in pending:
+                extra.extend(block(s))
+            pending=[]
+            # Retain the original seven-column grid, merged sidebar and exact
+            # short heading cells + horizontal-rule cells.
+            body.append(source_table(tables[0],[
+                (0,[[para(initials,"Title","D14140","FFFFFF")] if initials else [],[],[para(name,"Subtitle")] if name else []]),
+                (1,[[],[],contents(summary)]),
+                (2,[sidebar,[],heading(exp),[]]),
+                (3,[[],[],[],[]]),
+                (4,[[],[],contents(exp,entries=True)]),
+                (5,[[],[],heading(edu),[]]),
+                (6,[[],[],[],[]]),
+                (7,[[],[],contents(edu,entries=True)]),
+                (8,[[],[],[],[]]),
+                (9,[[],[],heading(skills),[]]),
+                (10,[[],[],[],[]]),
+                (11,[[],[],contents(skills)+extra]),
+            ],"D14140"))
         else:
             raise ValueError("Unknown original template")
         for s in pending:
