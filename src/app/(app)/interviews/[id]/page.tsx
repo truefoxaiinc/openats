@@ -1,3 +1,4 @@
+import { InterviewReschedule } from '@/components/interview-reschedule';
 import { CandidateLink } from '@/components/candidate-link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, FileText } from 'lucide-react';
@@ -26,7 +27,7 @@ export default async function InterviewKitPage({ params }: { params: Promise<{ i
   const { id } = await params;
 
   const interview = await db.interview.findFirst({
-    where: { id, orgId: ctx.orgId },
+    where: { id, orgId: ctx.orgId, opportunity:{orgId:ctx.orgId,contact:{orgId:ctx.orgId}} },
     include: {
       panelists: { orderBy: { name: 'asc' } },
       opportunity: {
@@ -41,6 +42,9 @@ export default async function InterviewKitPage({ params }: { params: Promise<{ i
     },
   });
   if (!interview) notFound();
+  const manager=['SUPER_ADMIN','ADMIN','TEAM_MEMBER'].includes(ctx.accessRole);
+  if (!manager && !interview.panelists.some(p=>p.id===ctx.userId && p.orgId===ctx.orgId)) notFound();
+  const people=manager && interview.state==='SCHEDULED'?await db.user.findMany({where:{orgId:ctx.orgId,deactivatedAt:null},select:{id:true,name:true},orderBy:{name:'asc'}}):[];
   const [org, scorecardQuestions] = await Promise.all([
     db.organization.findUnique({
       where: { id: ctx.orgId },
@@ -137,6 +141,7 @@ export default async function InterviewKitPage({ params }: { params: Promise<{ i
         ) : null}
       </div>
 
+      {manager && interview.state==='SCHEDULED' && opportunity.status==='ACTIVE' && <InterviewReschedule id={id} startAt={interview.startAt.toISOString()} durationMins={interview.durationMins} people={people} selected={interview.panelists.map(p=>p.id)}/>}
       <div className="mt-8">
         <FeedbackSection
           opportunityId={opportunity.id}
