@@ -23,7 +23,7 @@ describe('original resume DOCX export', () => {
         'w="{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"',
         'r=E.fromstring(z.read("word/document.xml"))',
         's=r.find(".//"+w+"pgSz")',
-        'print(json.dumps({"text":[x.text for x in r.iter(w+"t")],"width":s.get(w+"w"),"height":s.get(w+"h"),"parts":z.namelist(),"fills":[e.get(w+"fill") for e in r.iter(w+"shd")],"fonts":[[e.get(w+"ascii"),e.get(w+"hAnsi")] for e in r.iter(w+"rFonts")],"paragraphBorders":len(list(r.iter(w+"pBdr"))),"cellBorders":len(list(r.iter(w+"tcBorders"))),"grids":[[c.get(w+"w") for c in g.findall(w+"gridCol")] for g in r.iter(w+"tblGrid")]}))',
+        'print(json.dumps({"text":[x.text for x in r.iter(w+"t")],"width":s.get(w+"w"),"height":s.get(w+"h"),"parts":z.namelist(),"fills":[e.get(w+"fill") for e in r.iter(w+"shd")],"fonts":[[e.get(w+"ascii"),e.get(w+"hAnsi")] for e in r.iter(w+"rFonts")],"paragraphBorders":len(list(r.iter(w+"pBdr"))),"ruledText":["".join(t.text or "" for t in p.iter(w+"t")) for p in r.iter(w+"p") if p.find("./"+w+"pPr/"+w+"pBdr/"+w+"bottom") is not None],"boldRuledText":["".join(t.text or "" for t in p.iter(w+"t")) for p in r.iter(w+"p") if p.find("./"+w+"pPr/"+w+"pBdr/"+w+"bottom") is not None and p.find("./"+w+"r/"+w+"rPr/"+w+"b") is not None],"cellBorders":len(list(r.iter(w+"tcBorders"))),"grids":[[c.get(w+"w") for c in g.findall(w+"gridCol")] for g in r.iter(w+"tblGrid")]}))',
       ].join('\n')], { input: bytes, encoding: 'utf8', timeout: 10000 }));
       for (const s of draft.sections) {
         for (const line of s.content.split('\n')) expect(result.text).toContain(line);
@@ -34,9 +34,14 @@ describe('original resume DOCX export', () => {
       if (palette[template]) expect(result.fills).toContain(palette[template]);
       expect(result.fonts.length).toBeGreaterThan(0);
       expect(result.fonts.every((fonts: string[]) => fonts[0]==='Noto Serif' && fonts[1]==='Noto Serif')).toBe(true);
-      if (template==='original-gcc'||template==='original-lorem') {
-        expect(result.paragraphBorders).toBeGreaterThanOrEqual(5);
+      expect(result.parts).toContain('word/styles.xml');
+      expect(result.parts).toContain('word/theme/theme1.xml');
+      expect(result.parts).toContain('word/fontTable.xml');
+      for (const section of draft.sections.slice(1)) {
+        expect(result.boldRuledText).toContain(section.title);
+        expect(result.ruledText).toContain(section.content.split('\n').at(-1));
       }
+      expect(result.paragraphBorders).toBeGreaterThanOrEqual(10);
       if (template==='original-3'||template==='original-4'||template==='original-6') {
         expect(result.cellBorders).toBeGreaterThan(0);
       }
