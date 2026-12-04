@@ -8,11 +8,14 @@ export const CANDIDATE_SESSION_COOKIE = 'openats.candidate-session';
 export async function createCandidateSession(candidateAccountId: string): Promise<void> {
   const token = createOpaqueToken();
   const expiresAt = sessionExpiry();
-  await db.candidateSession.create({
-    data: { candidateAccountId, tokenHash: hashOpaqueToken(token), expiresAt },
+  const jar = await cookies();
+  const previous = jar.get(CANDIDATE_SESSION_COOKIE)?.value;
+  await db.$transaction(async tx => {
+    if (previous) await tx.candidateSession.updateMany({where:{tokenHash:hashOpaqueToken(previous),revokedAt:null},data:{revokedAt:new Date()}});
+    await tx.candidateSession.create({data:{candidateAccountId,tokenHash:hashOpaqueToken(token),expiresAt}});
   });
   const { https } = await requestOrigin();
-  (await cookies()).set(CANDIDATE_SESSION_COOKIE, token, {
+  jar.set(CANDIDATE_SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production' || https,
     sameSite: 'lax',
