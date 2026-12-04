@@ -17,7 +17,7 @@ import { issueRecruiterSession, validateRecruiterSession, revokeRecruiterSession
 
 const providers: Provider[] = [
   Credentials({
-    credentials: { email: {}, password: {} },
+    credentials: { email: {}, password: {}, rememberMe: {} },
     async authorize(credentials) {
       const email = String(credentials?.email ?? '')
         .toLowerCase()
@@ -35,7 +35,7 @@ const providers: Provider[] = [
       const valid = await bcrypt.compare(password, user.passwordHash);
       if (!valid) return null;
 
-      return toSessionUser(user);
+      return { ...toSessionUser(user), rememberMe: credentials?.rememberMe === 'true' };
     },
   }),
 ];
@@ -76,7 +76,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async jwt({token,user}) {
       const id=user?.id ?? token.userId;
       const orgId=user?.orgId ?? token.orgId;
-      const issued = user ? await issueRecruiterSession(id, orgId) : null;
+      const issued = user ? await issueRecruiterSession(id, orgId, user.rememberMe === true) : null;
       const current = user ? issued?.current : await validateRecruiterSession(id, orgId, token.recruiterSessionRef);
       if (issued) token.recruiterSessionRef = issued.reference;
       if (!current) return null;
