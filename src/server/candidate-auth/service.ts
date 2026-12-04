@@ -257,7 +257,7 @@ export async function signInCandidateWithGoogle(input: {
         },
       },
     });
-    await createCandidateSession(account.id);
+    await createCandidateSession(account.id, input.rememberMe === true);
     return 'signed-in' as const;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
