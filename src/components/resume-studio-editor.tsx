@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { resumeTemplates, isOriginalResumeTemplate, type ResumeTemplate } from '@/lib/resume-studio-templates';
+import { resumeTemplates, originalResumeFiles, resumeFontOptions, defaultResumeTemplate, decodeResumeStyle, encodeResumeStyle, isOriginalResumeTemplate, type ResumeTemplate, type ResumeFont, type OriginalResumeTemplate } from '@/lib/resume-studio-templates';
 import { OriginalResumeThumbnail } from '@/components/original-resume-thumbnail';
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 
@@ -9,7 +9,8 @@ type Section = {title:string;content:string};
 export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];targetJob?:{id:string;title:string}}) {
   const [sections,setSections] = useState(()=>initial.map((s,id)=>({...s,id})));
   const [nextId,setNextId] = useState(initial.length);
-  const [template,setTemplate] = useState<ResumeTemplate>('classic');
+  const [template,setTemplate] = useState<ResumeTemplate>(defaultResumeTemplate);
+  const [font,setFont] = useState<ResumeFont>('default');
   const [drafts,setDrafts] = useState<{id:string;revision:number;versions:{title:string}[]}[]>([]);
   const [active,setActive] = useState<{id:string;revision:number}|null>(null);
   const [history,setHistory] = useState<{revision:number;title:string;createdAt:string}[]>([]);
@@ -54,7 +55,7 @@ export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];target
   }
   useEffect(()=>{void refresh().catch(()=>setMessage('Unable to load saved resumes.'));},[]);
   function reset() {
-    setPdfPreview('');setLoadedRevision(null);setSuggestions([]);setConsent(false);setActive(null);setHistory([]);setTitle('Untitled resume');setTemplate('classic');
+    setPdfPreview('');setLoadedRevision(null);setSuggestions([]);setConsent(false);setActive(null);setHistory([]);setTitle('Untitled resume');setTemplate(defaultResumeTemplate);setFont('default');
     setSections(initial.map((s,id)=>({...s,id})));setNextId(initial.length);setDirty(false);
   }
   async function load(id:string,revision?:number) {
@@ -66,7 +67,8 @@ export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];target
       setPdfPreview('');setLoadedRevision(data.version.revision);
       const rows:Section[]=data.version.sections;
       setSections(rows.map((s,id)=>({...s,id})));setNextId(rows.length);
-      setTitle(data.version.title);setTemplate(data.version.template);
+      const savedStyle=decodeResumeStyle(data.version.template);
+      setTitle(data.version.title);setTemplate(savedStyle?.template??defaultResumeTemplate);setFont(savedStyle?.font??'default');
       setActive({id:data.draft.id,revision:data.draft.revision});setHistory(data.draft.versions);
       setDirty(false);
       setMessage(revision && revision!==data.draft.revision?'Historical version loaded. Save to create a new version.':'Resume loaded.');
@@ -75,7 +77,7 @@ export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];target
   async function save() {
     setBusy(true);setMessage('');
     try {
-      const data=await api('/api/candidate/resume-studio'+(active?'/'+encodeURIComponent(active.id):''),{method:active?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,template,sections:sections.map(({title,content})=>({title,content})),revision:active?.revision})});
+      const data=await api('/api/candidate/resume-studio'+(active?'/'+encodeURIComponent(active.id):''),{method:active?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,template:encodeResumeStyle(template,font),sections:sections.map(({title,content})=>({title,content})),revision:active?.revision})});
       setPdfPreview('');setLoadedRevision(data.draft.revision);setSuggestions([]);setConsent(false);setActive(data.draft);setDirty(false);setMessage('Resume saved.');
       const detail=await api('/api/candidate/resume-studio/'+encodeURIComponent(data.draft.id));
       setHistory(detail.draft.versions);await refresh();
@@ -105,12 +107,17 @@ export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];target
     <section className="mb-4 rounded-card border border-line bg-surface p-4">
       <h2 className="font-semibold text-ink">Choose a resume template</h2>
       <p className="mb-3 text-sm text-ink-2">Choose a design. Uploaded Word templates show their source layout with personal text hidden. Save and preview the generated PDF to check your own resume.</p>
-      <div role="group" aria-label="Resume templates" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {(Object.entries(resumeTemplates) as [ResumeTemplate, typeof resumeTemplates[ResumeTemplate]][]).sort(([a],[b])=>Number(isOriginalResumeTemplate(b))-Number(isOriginalResumeTemplate(a))).map(([key,style])=><button key={key} type="button" aria-pressed={template===key} onClick={()=>{if(template!==key){setTemplate(key as ResumeTemplate);setDirty(true);setPdfPreview('');}}} className={'rounded-card border p-3 text-left focus-visible:outline focus-visible:outline-2 '+(template===key?'border-current bg-muted text-ink':'border-line bg-canvas text-ink')}>
-          {isOriginalResumeTemplate(key)?<div className="mb-2 aspect-[8.5/11] overflow-hidden bg-white shadow-sm"><OriginalResumeThumbnail template={key}/></div>:<div aria-hidden="true" className="mb-2 aspect-[8.5/11] overflow-hidden bg-white p-3 text-black shadow-sm" style={{fontFamily:style.font+', serif',fontSize:'7px'}}>
-            {sections.filter(s=>s.content.trim()).slice(0,3).map(s=><div key={s.id} className="mb-2"><div className="border-b font-bold" style={{color:'#'+style.color,borderColor:'#'+style.color,fontSize:style.heading*0.6}}>{s.title}</div><div className="line-clamp-4 whitespace-pre-wrap break-words">{s.content}</div></div>)}
-          </div>}
-          <span className="block text-sm font-medium">{style.label}</span><span className="text-xs text-ink-2">{template===key?'Selected':'Select template'}</span>
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 text-sm font-medium text-ink">Font style
+          <select aria-label="Resume font style" value={font} disabled={!isOriginalResumeTemplate(template)} onChange={e=>{setFont(e.target.value as ResumeFont);setDirty(true);setPdfPreview('');}} className="rounded-field border border-line bg-canvas p-2 text-sm text-ink">{Object.entries(resumeFontOptions).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
+        </label>
+        <p className="rounded-field border border-line bg-white px-4 py-2 text-base text-black" style={{fontFamily:font==='default'?resumeTemplates[template].font:resumeFontOptions[font]}}>Aa Bb Cc 123 · {font==='default'?resumeTemplates[template].font:resumeFontOptions[font]}</p>
+      </div>
+      {!isOriginalResumeTemplate(template)&&<p className="mb-3 text-sm text-ink-2">This saved version uses a legacy template. Select an uploaded design to change its font.</p>}
+      <div role="group" aria-label="Resume templates" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {(Object.keys(originalResumeFiles) as OriginalResumeTemplate[]).map(key=><button key={key} type="button" aria-pressed={template===key} onClick={()=>{if(template!==key){setTemplate(key);setDirty(true);setPdfPreview('');}}} className={'rounded-card border p-3 text-left focus-visible:outline focus-visible:outline-2 '+(template===key?'border-current bg-muted text-ink':'border-line bg-canvas text-ink')}>
+          <div className="mb-2 aspect-[8.5/11] overflow-hidden bg-white shadow-sm"><OriginalResumeThumbnail template={key}/></div>
+          <span className="block text-sm font-medium">{resumeTemplates[key].label}</span><span className="text-xs text-ink-2">{template===key?'Selected':'Select template'}</span>
         </button>)}
       </div>
     </section>
@@ -136,7 +143,7 @@ export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];target
       <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="font-semibold text-ink">Resume content</h2><button type="button" onClick={()=>{setDirty(true);setSections(rows=>[...rows,{id:nextId,title:'',content:''}]);setNextId(n=>n+1);}} className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-2 text-sm text-ink"><Plus size={15}/> Add section</button></div>
       {sections.map((s,index)=><div key={s.id} className="rounded-card border border-line bg-surface p-4"><div className="flex items-center gap-2"><input aria-label="Section title" value={s.title} onChange={e=>update(s.id,'title',e.target.value)} maxLength={100} className="min-w-0 flex-1 rounded-field border border-line bg-canvas px-3 py-2 text-sm font-medium text-ink"/><button type="button" aria-label="Move section up" disabled={index===0} onClick={()=>move(index,-1)} className="p-2 disabled:opacity-30"><ArrowUp size={16}/></button><button type="button" aria-label="Move section down" disabled={index===sections.length-1} onClick={()=>move(index,1)} className="p-2 disabled:opacity-30"><ArrowDown size={16}/></button><button type="button" aria-label="Remove section" onClick={()=>{setDirty(true);setSections(rows=>rows.filter(row=>row.id!==s.id));}} className="p-2"><Trash2 size={16}/></button></div><textarea aria-label={s.title+' content'} value={s.content} onChange={e=>update(s.id,'content',e.target.value)} rows={Math.min(12,Math.max(3,s.content.split('\n').length+1))} className="mt-3 w-full rounded-field border border-line bg-canvas p-3 text-sm text-ink"/></div>)}
       </section>
-      <section className="min-w-0 rounded-card border border-line bg-muted p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-ink">{isOriginalResumeTemplate(template)?'Rendered resume preview':'Draft preview'}</h2><select aria-label="Resume template" value={template} onChange={e=>{setTemplate(e.target.value as ResumeTemplate);setDirty(true);}} className="rounded-field border border-line bg-surface p-2 text-sm text-ink">{Object.entries(resumeTemplates).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></div>{isOriginalResumeTemplate(template)?<div className="space-y-3"><div className="mx-auto max-w-[360px] overflow-hidden shadow-sm"><OriginalResumeThumbnail template={template}/></div><p className="text-sm text-ink-2">Source design preview, with original text hidden. Save your draft and render a PDF to see your own resume in the selected design.</p><button type="button" disabled={!active||dirty} onClick={()=>void exportResume('pdf',true)} className="rounded-field border border-line bg-surface px-4 py-2 text-sm font-medium text-ink disabled:opacity-40">Preview saved PDF</button></div>:<div className={'mx-auto aspect-[8.5/11] max-w-[816px] break-words bg-white p-6 text-black shadow-sm sm:p-9 '+(template==='classic'||template==='executive'?'font-serif':'font-sans')} style={{fontFamily:resumeTemplates[template].font+', serif',padding:resumeTemplates[template].margin+'mm',fontSize:resumeTemplates[template].size+'pt'}}>{sections.filter(s=>s.content.trim()).map(s=><section key={s.id} className="mb-5"><h3 style={{color:"#"+resumeTemplates[template].color,fontSize:resumeTemplates[template].heading+"pt"}} className="border-b border-neutral-300 pb-1 font-bold">{s.title}</h3><p className="mt-2 whitespace-pre-wrap leading-relaxed">{s.content}</p></section>)}</div>}</section>
+      <section className="min-w-0 rounded-card border border-line bg-muted p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-ink">{isOriginalResumeTemplate(template)?'Rendered resume preview':'Draft preview'}</h2><select aria-label="Resume template" value={template} onChange={e=>{setTemplate(e.target.value as OriginalResumeTemplate);setDirty(true);setPdfPreview('');}} className="rounded-field border border-line bg-surface p-2 text-sm text-ink">{!isOriginalResumeTemplate(template)&&<option value={template} disabled>{resumeTemplates[template].label} (saved legacy version)</option>}{(Object.keys(originalResumeFiles) as OriginalResumeTemplate[]).map(key=><option key={key} value={key}>{resumeTemplates[key].label}</option>)}</select></div>{isOriginalResumeTemplate(template)?<div className="space-y-3"><div className="mx-auto max-w-[360px] overflow-hidden shadow-sm"><OriginalResumeThumbnail template={template}/></div><p className="text-sm text-ink-2">Source design preview, with original text hidden. Save your draft and render a PDF to see your own resume in the selected design.</p><button type="button" disabled={!active||dirty} onClick={()=>void exportResume('pdf',true)} className="rounded-field border border-line bg-surface px-4 py-2 text-sm font-medium text-ink disabled:opacity-40">Preview saved PDF</button></div>:<div className={'mx-auto aspect-[8.5/11] max-w-[816px] break-words bg-white p-6 text-black shadow-sm sm:p-9 '+(template==='classic'||template==='executive'?'font-serif':'font-sans')} style={{fontFamily:resumeTemplates[template].font+', serif',padding:resumeTemplates[template].margin+'mm',fontSize:resumeTemplates[template].size+'pt'}}>{sections.filter(s=>s.content.trim()).map(s=><section key={s.id} className="mb-5"><h3 style={{color:"#"+resumeTemplates[template].color,fontSize:resumeTemplates[template].heading+"pt"}} className="border-b border-neutral-300 pb-1 font-bold">{s.title}</h3><p className="mt-2 whitespace-pre-wrap leading-relaxed">{s.content}</p></section>)}</div>}</section>
     </div>
   </fieldset>;
 }
