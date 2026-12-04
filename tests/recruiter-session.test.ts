@@ -26,6 +26,28 @@ describe.skipIf(!hasDb)('recruiter session lifecycle', () => {
     expect(await validateRecruiterSession(a.admin.id, a.org.id, second.reference)).toBeNull();
     expect(await issueRecruiterSession(a.admin.id, a.org.id)).toBeNull();
   });
+  it('applies absolute lifetime, throttles touches, and never revives idle sessions', async () => {
+    const { admin, org } = await createOrg();
+    const issued = (await issueRecruiterSession(admin.id, org.id))!;
+    const remembered = (await issueRecruiterSession(admin.id, org.id, true))!;
+    const where = { tokenHash: createHash('sha256').update(issued.reference).digest('hex') };
+    const row = (await db.recruiterSession.findUnique({ where }))!;
+    expect(row.expiresAt.getTime()-row.createdAt.getTime()).toBe(12*3600_000);
+    const long = (await db.recruiterSession.findUnique({ where: { tokenHash: createHash('sha256').update(remembered.reference).digest('hex') } }))!;
+    expect(long.expiresAt.getTime()-long.createdAt.getTime()).toBe(30*86_400_000);
+    await validateRecruiterSession(admin.id,org.id,issued.reference);
+    expect((await db.recruiterSession.findUnique({ where }))!.lastSeenAt).toEqual(row.lastSeenAt);
+    await db.recruiterSession.update({where,data:{lastSeenAt:new Date(Date.now()-120_000)}});
+    expect(await validateRecruiterSession(admin.id,org.id,issued.reference)).not.toBeNull();
+    const touched = (await db.recruiterSession.findUnique({where}))!;
+    expect(touched.lastSeenAt.getTime()).toBeGreaterThan(Date.now()-60_000);
+    expect(touched.expiresAt).toEqual(row.expiresAt);
+    await db.recruiterSession.update({where,data:{lastSeenAt:new Date(Date.now()-31*60_000)}});
+    expect(await validateRecruiterSession(admin.id,org.id,issued.reference)).toBeNull();
+    const longWhere={tokenHash:long.tokenHash};
+    await db.recruiterSession.update({where:longWhere,data:{lastSeenAt:new Date(Date.now()-31*60_000)}});
+    expect(await validateRecruiterSession(admin.id,org.id,remembered.reference)).toBeNull();
+  });
   it('rejects expired sessions and refreshes role from database', async () => {
     const { admin, org } = await createOrg();
     const issued = (await issueRecruiterSession(admin.id, org.id))!;
