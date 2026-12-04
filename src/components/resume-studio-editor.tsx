@@ -101,6 +101,18 @@ export function ResumeStudioEditor({initial,targetJob}:{initial:Section[];target
       <div className="flex flex-wrap gap-2">{(["pdf","docx"] as const).map(format=><button key={format} type="button" disabled={!active||dirty} onClick={()=>void exportResume(format)} className="rounded-field border border-line px-3 py-2 text-sm text-ink disabled:opacity-40">Download {format.toUpperCase()}</button>)}<button type="button" disabled={!active||dirty} onClick={()=>void exportResume("pdf",true)} className="rounded-field border border-line px-3 py-2 text-sm text-ink disabled:opacity-40">Preview saved A4 PDF</button></div>
       <p role="status" className="text-sm text-ink-2">{message || (dirty?'Unsaved changes':active?'Saved resume':'New draft')} · Original resume and profile are unchanged.</p>
     </div>
+    <section className="mb-4 rounded-card border border-line bg-surface p-4">
+      <h2 className="font-semibold text-ink">Choose a resume template</h2>
+      <p className="mb-3 text-sm text-ink-2">Select a design before saving or exporting. Your resume content stays unchanged.</p>
+      <div role="group" aria-label="Resume templates" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Object.entries(resumeTemplates).map(([key,style])=><button key={key} type="button" aria-pressed={template===key} onClick={()=>{if(template!==key){setTemplate(key as ResumeTemplate);setDirty(true);setPdfPreview('');}}} className={'rounded-card border p-3 text-left focus-visible:outline focus-visible:outline-2 '+(template===key?'border-current bg-muted text-ink':'border-line bg-canvas text-ink')}>
+          <div aria-hidden="true" className="mb-2 aspect-[210/297] overflow-hidden bg-white p-3 text-black shadow-sm" style={{fontFamily:style.font+', serif',fontSize:'7px'}}>
+            {sections.filter(s=>s.content.trim()).slice(0,3).map(s=><div key={s.id} className="mb-2"><div className="border-b font-bold" style={{color:'#'+style.color,borderColor:'#'+style.color,fontSize:style.heading*0.6}}>{s.title}</div><div className="line-clamp-4 whitespace-pre-wrap break-words">{s.content}</div></div>)}
+          </div>
+          <span className="block text-sm font-medium">{style.label}</span><span className="text-xs text-ink-2">{template===key?'Selected':'Select template'}</span>
+        </button>)}
+      </div>
+    </section>
     <section className="mb-4 space-y-3 rounded-card border border-line bg-surface p-4">
       <h2 className="font-semibold text-ink">AI resume analysis</h2>{targetJob&&<p className="text-sm text-ink-2">Target role: {targetJob.title}. Analysis includes the public job description.</p>}
       <p className="text-sm text-ink-2">Save your latest resume before analysis. AI can reorganize existing lines and suggest improvements; verify every change. Contact sections are excluded by title, but other sections may contain personal information.</p>
