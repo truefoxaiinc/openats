@@ -38,7 +38,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - name: Install resume PDF test dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils fonts-noto-core fonts-liberation
       - run: npm test
+        env:
+          RESUME_PDF_SMOKE: '1'
       - name: Build
         run: npm run build
         env:
