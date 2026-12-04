@@ -3,6 +3,8 @@ import { getCandidateSession } from '@/server/candidate-auth/session';
 import { allowCandidateAuthAttempt } from '@/server/candidate-auth/rate-limit';
 import { parseResumeDraft } from '@/server/resume-studio-validation';
 import { renderResumePdf,renderResumeDocx } from '@/server/resume-studio-export';
+import { isOriginalResumeTemplate } from '@/lib/resume-studio-templates';
+import { renderOriginalResume } from '@/server/resume-original-export';
 export const runtime='nodejs';
 export const maxDuration=60;
 export async function GET(request:Request,{params}:{params:Promise<{id:string}>}) {
@@ -20,7 +22,7 @@ export async function GET(request:Request,{params}:{params:Promise<{id:string}>}
  if(!draft)return error('Invalid saved resume.',400);
  if(!await allowCandidateAuthAttempt(new Request('http://localhost'),'resume-studio-export',session.candidateAccount.id,20,60*60*1000))return error('Export limit reached.',429);
  try {
-  const bytes=format==='pdf'?await renderResumePdf(draft):renderResumeDocx(draft);
+  const bytes=isOriginalResumeTemplate(draft.template)?await renderOriginalResume(draft,format):format==='pdf'?await renderResumePdf(draft):renderResumeDocx(draft);
   const filename='resume-v'+revision+'.'+format;
   return new Response(new Uint8Array(bytes),{headers:{...headers,'Content-Type':format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','Content-Disposition':(format==='pdf'&&query.get('preview')==='1'?'inline':'attachment')+'; filename="'+filename+'"'}});
  }catch{return error('Export unavailable. Please try again later.',503);}
