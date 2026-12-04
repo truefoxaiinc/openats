@@ -95,6 +95,7 @@ model Organization {
   importJobs       ImportJob[]
   importRefs       ImportRef[]
   shareLinks       ShareLink[]
+  recruiterSessions RecruiterSession[]
   transcriptConnections TranscriptConnection[]
   externalMeetings ExternalMeeting[]
 }
@@ -1770,4 +1771,19 @@ model CandidateResumeDraftVersion {
   sections Json
   createdAt DateTime @default(now())
   @@unique([draftId, revision])
+}
+
+// Server-side registry for Auth.js recruiter sessions. Store only SHA-256 hashes.
+model RecruiterSession {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @unique @db.Char(64)
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt])
 }
