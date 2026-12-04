@@ -5,6 +5,7 @@ sample text, pictures, comments, hyperlinks, headers and metadata are not copied
 """
 import copy
 import json
+import posixpath
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
@@ -111,6 +112,68 @@ def source_table(source, rows, sidebar_fill=None):
             cell.extend(content or [paragraph("")])
     return result
 
+def property_element(parent, tag):
+    el=parent.find(q(tag))
+    if el is None:
+        el=add(parent,tag)
+    return el
+
+def section_rule(p, color, heading=False):
+    """Explicit visible rule so a section does not depend on a missing style."""
+    pp=property_element(p,"pPr")
+    for tag in ("pBdr","spacing"):
+        old=pp.find(q(tag))
+        if old is not None:
+            pp.remove(old)
+    if heading:
+        property_element(pp,"keepNext")
+        property_element(pp,"keepLines")
+    border=add(pp,"pBdr")
+    add(border,"bottom",val="single",sz=6 if heading else 4,space=3,color=color)
+    add(pp,"spacing",before=120 if heading else 0,after=100 if heading else 140,line=240,lineRule="auto")
+    if heading:
+        for run in p.findall(q("r")):
+            props=run.find(q("rPr"))
+            if props is None:
+                props=node("rPr")
+                run.insert(0,props)
+            for tag in ("b","sz","szCs"):
+                old=props.find(q(tag))
+                if old is not None:
+                    props.remove(old)
+            add(props,"b",val=1)
+            add(props,"sz",val=24)
+            add(props,"szCs",val=24)
+    return p
+
+def flow_columns(source, columns, fill=None):
+    # A single flow row uses the source grid/span widths without a vertical
+    # merge across several pages. LibreOffice can split the row across pages.
+    tbl=source_table(source,[(0,columns)])
+    pr=property_element(tbl,"tblPr")
+    layout=property_element(pr,"tblLayout")
+    layout.set(q("type"),"fixed")
+    widths=[int(c.get(q("w"))) for c in tbl.find(q("tblGrid"))]
+    tw=property_element(pr,"tblW")
+    tw.set(q("type"),"dxa")
+    tw.set(q("w"),str(sum(widths)))
+    for i,cell in enumerate(tbl.find(q("tr")).findall(q("tc"))):
+        cp=cell.find(q("tcPr"))
+        for tag in ("vMerge","vAlign","shd"):
+            old=cp.find(q(tag))
+            if old is not None:
+                cp.remove(old)
+        if fill and i==0:
+            add(cp,"shd",val="clear",fill=fill)
+        if i==0:
+            borders=property_element(cp,"tcBorders")
+            old=borders.find(q("right"))
+            if old is not None:
+                borders.remove(old)
+            add(borders,"right",val="single",sz=4,color=fill or "D8BCA4")
+        add(cp,"vAlign",val="top")
+    return tbl
+
 def build(draft, source, output):
     template=draft["template"]
     with zipfile.ZipFile(source) as z:
@@ -143,8 +206,20 @@ def build(draft, source, output):
             return None
         def para(text,style="Normal",color=None,shade=None):
             return paragraph(text,style,prototype=prototypes.get(style),color=color,shade=shade)
+        rule_color="1F3864" if template in ("original-gcc","original-lorem") else "404040"
         def heading(s,style="Heading1",color=None):
-            return [para(s["title"],style,color,"D2EEFF" if template=="original-2" else None)] if s else []
+            if not s:
+                return []
+            p=para(s["title"],style,color,"D2EEFF" if template=="original-2" else None)
+            return [section_rule(p,color or rule_color,True)]
+        def finish(items,color=None):
+            if items:
+                # Put the closing rule on the last nonempty paragraph,
+                # not on a blank spacer that could move to the next page.
+                while len(items)>1 and not any(t.text for t in items[-1].iter(q("t"))):
+                    items.pop()
+                section_rule(items[-1],color or "B7B7B7")
+            return items
         def contents(s,style="Normal",color=None,entries=False):
             if not s:
                 return []
@@ -157,7 +232,7 @@ def build(draft, source, output):
                     result.append(paragraph(""))
             return result
         def block(s,style="Heading1",body_style="Normal",color=None,entries=False):
-            return heading(s,style,color)+contents(s,body_style,color,entries)
+            return heading(s,style,color)+finish(contents(s,body_style,color,entries),color)
         contact=take("Contact information")
         lines=contact["content"].split("\n") if contact else []
         name=lines[0] if lines else ""
@@ -178,12 +253,12 @@ def build(draft, source, output):
             def single(s,entries=False):
                 if not s:
                     return []
-                result=[paragraph(s["title"],"Heading1",prototype=original_paragraphs[3])]
+                result=[section_rule(paragraph(s["title"],"Heading1",prototype=original_paragraphs[3]),rule_color,True)]
                 for group in s["content"].split("\n\n"):
                     for i,line in enumerate(group.split("\n")):
                         proto=original_paragraphs[15 if i==0 else 16] if entries and i<2 else original_paragraphs[4]
                         result.append(paragraph(line,prototype=proto))
-                return result
+                return [result[0]]+finish(result[1:])
             body.extend(single(summary)+single(skills)+single(exp,True))
             for s in pending[:]:
                 if s["title"].casefold() in ("projects","certifications"):
@@ -200,23 +275,23 @@ def build(draft, source, output):
                 [paragraph(line,prototype=next((p for p in tables[0].iter(q("p")) if any(t.text and t.text.strip() for t in p.iter(q("t"))) and p.find("./"+q("pPr")+"/"+q("jc")) is not None),None)) for line in contacts]])
             body.append(header)
             if summary:
-                body.append(source_table(tables[1],[(0,[heading(summary)]),(2,[contents(summary)])]))
+                body.append(source_table(tables[1],[(0,[heading(summary)]),(2,[finish(contents(summary))])]))
             if exp or edu:
-                body.append(source_table(tables[2],[(0,[heading(exp),[],heading(edu)]),(2,[contents(exp,entries=True),[],contents(edu,entries=True)])]))
+                body.append(source_table(tables[2],[(0,[heading(exp),[],heading(edu)]),(2,[finish(contents(exp,entries=True)),[],finish(contents(edu,entries=True))])]))
             if skills:
                 # Preserve source three-column skills grid without inventing items.
                 items=[line.strip() for line in skills["content"].replace("\n",",").split(",") if line.strip()]
                 cols=[[],[],[]]
                 for i,item in enumerate(items):
                     cols[i%3].append(para(item,"ListBullet"))
-                body.append(source_table(tables[3],[(0,[heading(skills)]),(2,cols)]))
+                body.append(source_table(tables[3],[(0,[heading(skills)]),(2,[finish(col) for col in cols])]))
             for s in pending:
-                body.append(source_table(tables[4],[(0,[heading(s)]),(2,[contents(s)])]))
+                body.append(source_table(tables[4],[(0,[heading(s)]),(2,[finish(contents(s))])]))
             pending=[]
         elif template=="original-4":
             if name:
                 body.append(table([width],[[para(name,"Title")]],fill="E5D3C3"))
-            sidebar=([para("Contact","Heading1")]+[paragraph(line) for line in contacts]) if contacts else []
+            sidebar=block({"title":"Contact","content":"\n".join(contacts)}) if contacts else []
             education=block(edu,entries=True)+block(skills)+block(take("Interests"))
             main=block(exp,entries=True)
             for s in pending:
@@ -227,46 +302,25 @@ def build(draft, source, output):
                 (1,[[],education,[],main]),
             ]))
         elif template=="original-3":
-            objective=block(take("Objective"))
-            sidebar=([para("Contact","Heading1")]+[paragraph(line) for line in contacts]) if contacts else []
+            sidebar=block(take("Objective"))
+            if contacts:
+                sidebar+=block({"title":"Contact","content":"\n".join(contacts)})
             sidebar+=block(edu,entries=True)+block(skills)
-            main=([para(name,"Title")] if name else [])+contents(summary)
-            # Reuse the source profile/experience divider and inter-entry rows.
-            groups=exp["content"].split("\n\n") if exp else []
-            def entry(group):
-                return contents({"title":"","content":group},entries=True)
-            first=heading(exp)+(entry(groups[0]) if groups else [])
-            rest=entry("\n\n".join(groups[1:])) if len(groups)>1 else []
-            for s in pending:
-                rest.extend(block(s))
+            main=([para(name,"Title")] if name else [])+block(summary)+block(exp,entries=True)
+            for item in pending:
+                main.extend(block(item,entries=item["title"].casefold()=="projects"))
             pending=[]
-            rows=[(0,[objective,[],main]),(1,[[],[],[]]),(2,[sidebar,[],[]]),(3,[[],[],first])]
-            if rest:
-                rows.extend([(4,[[],[],[],[]]),(5,[[],[],[]]),(6,[[],[],rest])])
-            body.append(source_table(tables[0],rows,"D3CCF8"))
+            body.append(flow_columns(tables[0],[sidebar,[],main],"D3CCF8"))
         elif template=="original-6":
             initials="".join(part[0] for part in name.split()[:2])
-            sidebar=([para("Contact","Heading1Alt","FFFFFF")]+[para(line,"Whitetext","FFFFFF") for line in contacts]) if contacts else []
-            extra=[]
-            for s in pending:
-                extra.extend(block(s))
+            sidebar=[para(initials,"Title","D14140","FFFFFF")] if initials else []
+            if contacts:
+                sidebar+=block({"title":"Contact","content":"\n".join(contacts)},"Heading1Alt","Whitetext","FFFFFF")
+            main=([para(name,"Subtitle")] if name else [])+block(summary)+block(exp,entries=True)+block(edu,entries=True)+block(skills)
+            for item in pending:
+                main.extend(block(item,entries=item["title"].casefold()=="projects"))
             pending=[]
-            # Retain the original seven-column grid, merged sidebar and exact
-            # short heading cells + horizontal-rule cells.
-            body.append(source_table(tables[0],[
-                (0,[[para(initials,"Title","D14140","FFFFFF")] if initials else [],[],[para(name,"Subtitle")] if name else []]),
-                (1,[[],[],contents(summary)]),
-                (2,[sidebar,[],heading(exp),[]]),
-                (3,[[],[],[],[]]),
-                (4,[[],[],contents(exp,entries=True)]),
-                (5,[[],[],heading(edu),[]]),
-                (6,[[],[],[],[]]),
-                (7,[[],[],contents(edu,entries=True)]),
-                (8,[[],[],[],[]]),
-                (9,[[],[],heading(skills),[]]),
-                (10,[[],[],[],[]]),
-                (11,[[],[],contents(skills)+extra]),
-            ],"D14140"))
+            body.append(flow_columns(tables[0],[sidebar,[],main],"D14140"))
         else:
             raise ValueError("Unknown original template")
         for s in pending:
@@ -298,15 +352,31 @@ def build(draft, source, output):
         parts={"word/document.xml":ET.tostring(doc,encoding="utf-8",xml_declaration=True)}
         rels=[]
         overrides=[("/word/document.xml","application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml")]
-        for path,kind,ctype in (
-            ("word/styles.xml","styles","application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"),
-            ("word/fontTable.xml","fontTable","application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"),
-            ("word/theme/theme1.xml","theme","application/vnd.openxmlformats-officedocument.theme+xml"),
-        ):
-            if path in z.namelist():
-                parts[path]=z.read(path)
-                rels.append('<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/%s" Target="%s"/>'%(len(rels)+1,kind,path[5:]))
-                overrides.append(("/"+path,ctype))
+        # Resolve the trusted source relationships instead of assuming
+        # styles.xml/theme1.xml (templates 2, 4, 6 use styles2.xml).
+        source_rels=ET.fromstring(z.read("word/_rels/document.xml.rels"))
+        allowed={
+            "styles":"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+            "fontTable":"application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml",
+            "theme":"application/vnd.openxmlformats-officedocument.theme+xml",
+        }
+        canonical={"styles":"word/styles.xml","fontTable":"word/fontTable.xml","theme":"word/theme/theme1.xml"}
+        copied=set()
+        for relationship in source_rels:
+            kind=relationship.get("Type","").rsplit("/",1)[-1]
+            target=relationship.get("Target","")
+            if kind not in allowed or kind in copied or relationship.get("TargetMode")=="External":
+                continue
+            source_path=posixpath.normpath(posixpath.join("word",target))
+            if not source_path.startswith("word/") or source_path not in z.namelist():
+                continue
+            path=canonical[kind]
+            parts[path]=z.read(source_path)
+            rels.append('<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/%s" Target="%s"/>'%(len(rels)+1,kind,path[5:]))
+            overrides.append(("/"+path,allowed[kind]))
+            copied.add(kind)
+        if "styles" not in copied:
+            raise ValueError("Missing source styles")
         relns="http://schemas.openxmlformats.org/package/2006/relationships"
         parts["word/_rels/document.xml.rels"]='<Relationships xmlns="%s">%s</Relationships>'%(relns,"".join(rels))
         parts["_rels/.rels"]='<Relationships xmlns="%s"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'%relns
