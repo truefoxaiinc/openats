@@ -23,11 +23,15 @@ describe('original resume DOCX export', () => {
         'w="{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"',
         'r=E.fromstring(z.read("word/document.xml"))',
         's=r.find(".//"+w+"pgSz")',
-        'print(json.dumps({"text":[x.text for x in r.iter(w+"t")],"width":s.get(w+"w"),"height":s.get(w+"h"),"parts":z.namelist()}))',
+        'print(json.dumps({"text":[x.text for x in r.iter(w+"t")],"width":s.get(w+"w"),"height":s.get(w+"h"),"parts":z.namelist(),"fills":[e.get(w+"fill") for e in r.iter(w+"shd")]}))',
       ].join('\n')], { input: bytes, encoding: 'utf8', timeout: 10000 }));
       for (const s of draft.sections) {
         for (const line of s.content.split('\n')) expect(result.text).toContain(line);
       }
+      const palette: Partial<Record<OriginalResumeTemplate,string>> = {
+        'original-2':'D2EEFF','original-3':'D3CCF8','original-4':'E5D3C3','original-6':'D14140',
+      };
+      if (palette[template]) expect(result.fills).toContain(palette[template]);
       expect(result.width).toBe('12240');
       expect(result.height).toBe('15840');
       expect(result.parts.every((p: string) => ['[Content_Types].xml','_rels/.rels','word/document.xml','word/_rels/document.xml.rels','word/styles.xml','word/theme/theme1.xml','word/fontTable.xml'].includes(p))).toBe(true);
