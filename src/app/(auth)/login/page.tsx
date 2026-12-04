@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { getAuthSession } from '@/lib/session';
 import { AuthForm } from '@/components/auth-form';
 import { GoogleSignIn } from '@/components/google-auth';
 import { signInErrorMessage } from '@/lib/auth-errors';
@@ -17,6 +19,8 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ callbackUrl?: string | string[]; error?: string | string[] }>;
 }) {
+  const session=await getAuthSession();
+  if(session?.user?.id && session.user.orgId) redirect('/dashboard');
   const params = await searchParams;
   const google = googleAuthEnabled();
   const error = signInErrorMessage(first(params.error), { google });
