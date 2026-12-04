@@ -53,12 +53,13 @@ function GoogleSubmit() {
 }
 
 /** The button, and the "or" rule that separates it from the email form. */
-export function GoogleSignIn({ callbackUrl, kind }: { callbackUrl?: string; kind?: 'agency' }) {
+export function GoogleSignIn({ callbackUrl, kind, rememberMe = false }: { callbackUrl?: string; kind?: 'agency'; rememberMe?: boolean }) {
   return (
     <>
-      <form action={googleSignIn}>
+      <form action={googleSignIn} className="space-y-2">
         {callbackUrl ? <input type="hidden" name="callbackUrl" value={callbackUrl} /> : null}
         {kind ? <input type="hidden" name="kind" value={kind} /> : null}
+        {rememberMe && <label className="flex items-start gap-2 text-sm text-ink-2"><input type="checkbox" name="rememberMe" className="mt-1"/><span>Remember me with Google (up to 30 days; inactivity timeout still applies)</span></label>}
         <GoogleSubmit />
       </form>
       <div role="separator" className="my-5 flex items-center gap-3">
