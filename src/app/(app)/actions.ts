@@ -1098,7 +1098,7 @@ export async function rescheduleInterviewAction(id: string, _prev: FormState, fo
   const ctx=await requireSession();
   try {
     const {rescheduleInterview}=await import('@/server/interviews');
-    const updated=await rescheduleInterview(ctx,id,new Date(String(formData.get('startAt')??'')),Number(formData.get('durationMins')),formData.getAll('panelistIds').map(String));
+    const updated=await rescheduleInterview(ctx,id,new Date(String(formData.get('startAt')??'')+'Z'),Number(formData.get('durationMins')),formData.getAll('panelistIds').map(String));
     revalidatePath('/interviews');
     revalidatePath('/interviews/'+id);
     revalidatePath('/candidates/'+updated.opportunityId);
